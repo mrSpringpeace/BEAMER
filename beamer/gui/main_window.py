@@ -1057,7 +1057,8 @@ class MainWindow(QMainWindow):
     def open_project(self):
         if not self._confirm_discard():
             return
-        path, _ = QFileDialog.getOpenFileName(self, tr("Otevřít projekt"), self._start(), "BEAMER (*.json)")
+        path, _ = QFileDialog.getOpenFileName(self, tr("Otevřít projekt"), self._start(),
+            "BEAMER (*.beam *.json);;" + tr("Všechny soubory") + " (*)")
         if not path:
             return
         self._remember(path)
@@ -1096,10 +1097,22 @@ class MainWindow(QMainWindow):
 
     def save_project_as(self) -> bool:
         """Uložit jako: vždy zobrazí dialog výběru souboru. Vrací True při úspěchu."""
-        start = self._current_file or self._start("projekt.json")
-        path, _ = QFileDialog.getSaveFileName(self, tr("Uložit projekt"), start, "BEAMER (*.json)")
-        if not path:
+        start = project_io.suggested_project_path(
+            self._current_file or self._start("projekt"))
+        json_filter = "JSON (*.json)"
+        chosen, used_filter = QFileDialog.getSaveFileName(
+            self, tr("Uložit projekt"), start, "BEAMER (*.beam);;" + json_filter)
+        if not chosen:
             return False
+        path = project_io.resolve_save_path(chosen, used_filter == json_filter)
+        # dialog se na přepsání ptal jen u cesty, kterou sám vrátil
+        if path != chosen and os.path.exists(path):
+            if QMessageBox.question(
+                    self, tr("Uložit projekt"),
+                    tr("Soubor už existuje. Přepsat?") + "\n" + path,
+                    QMessageBox.Yes | QMessageBox.No,
+                    QMessageBox.No) != QMessageBox.Yes:
+                return False
         return self._write_project(path)
 
     def _write_project(self, path) -> bool:

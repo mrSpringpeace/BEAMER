@@ -156,6 +156,7 @@ EN = {
         "Aerospace structural calculations (internal forces, deflection, RF).",
     "Otevřít projekt": "Open project",
     "Uložit projekt": "Save project",
+    "Soubor už existuje. Přepsat?": "The file already exists. Overwrite it?",
     "Export protokolu": "Export report",
     "Export VVÚ": "Export diagrams",
     "Export protokolu (TXT)…": "Export report (TXT)…",

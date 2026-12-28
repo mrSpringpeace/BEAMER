@@ -88,7 +88,8 @@ Current release: **1.44** · **[⬇ Download BEAMER for Windows (.exe)](https://
   parameterized I/T/L/U/box thin-walled sections with explicit wall topology.
 - **Material library** — common aerospace alloys and steel; custom materials
   with arbitrary *E*, *G*, *ν*, *Re*, *Rm*, *ρ*.
-- **Files & export** — human-readable JSON projects; polygon import from text
+- **Files & export** — projects saved as `.beam` (human-readable JSON inside;
+  plain `.json` can also be saved and opened); polygon import from text
   coordinates and a planar IGES/IGS subset; text and **DOCX** reports; PNG
   export of diagrams.
 - **Bilingual UI** — English / Czech (switchable in Settings); supports high

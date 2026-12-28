@@ -2,6 +2,13 @@
 
 Version format: **X.XX**
 
+## Unreleased
+
+- Projects are saved with the **.beam** extension by default. The content is
+  still human-readable JSON; "Save as" also offers `.json`, and existing
+  `.json` projects open as before. Saving an open `.json` project keeps writing
+  to that same file.
+
 ## 1.44
 
 - New **self-weight** load ("+ Self-weight"): q(x) = −ρ·A(x)·g acting

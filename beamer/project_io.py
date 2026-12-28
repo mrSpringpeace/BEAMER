@@ -1,7 +1,8 @@
-"""Uložení / načtení projektu jako JSON."""
+"""Uložení / načtení projektu (JSON v souboru `.beam` nebo `.json`)."""
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import asdict
 
 from .model import (
@@ -11,6 +12,30 @@ from .model import (
 )
 
 PROJECT_FORMAT_VERSION = 2
+
+# Obsah je v obou případech stejný JSON; `.beam` je hlavní přípona projektu,
+# `.json` zůstává volitelná a kvůli starším projektům se dál otevírá.
+PROJECT_EXT = ".beam"
+JSON_EXT = ".json"
+PROJECT_EXTS = (PROJECT_EXT, JSON_EXT)
+
+
+def suggested_project_path(path: str) -> str:
+    """Název nabízený v Uložit jako: vždy s příponou `.beam`."""
+    stem, ext = os.path.splitext(path)
+    return (stem if ext.lower() in PROJECT_EXTS else path) + PROJECT_EXT
+
+
+def resolve_save_path(path: str, json_selected: bool = False) -> str:
+    """Doplní příponu k cestě z dialogu Uložit jako.
+
+    Výslovně zvolený typ JSON má přednost před nabídnutým `.beam`; jinak platí
+    přípona, kterou uživatel napsal. Jiná koncovka (`kridlo.v2`) je součást názvu."""
+    stem, ext = os.path.splitext(path)
+    ext = ext.lower()
+    if json_selected:
+        return (stem if ext == PROJECT_EXT else path) + JSON_EXT if ext != JSON_EXT else path
+    return path if ext in PROJECT_EXTS else path + PROJECT_EXT
 
 
 def state_to_dict(state: ProjectState) -> dict:
