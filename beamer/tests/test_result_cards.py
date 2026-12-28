@@ -134,7 +134,8 @@ def test_input_change_removes_old_values_everywhere(show):
     for canvas in (w.beam_canvas, w.margin_canvas, w.stress_along_canvas,
                    w.section_panel.stress_canvas):
         assert not any(ax.lines for ax in canvas.fig.axes)
-    assert w.report_panel.table.rowCount() == 1
+    assert w.places_panel.table.rowCount() == 0
+    assert not w.places_panel.btn_copy.isEnabled()
 
 
 def test_manual_place_survives_recalculation_and_new_project_resets_it(show, solved):
@@ -168,6 +169,125 @@ def test_clipboard_gets_plain_text_with_decimal_point(show):
     text.copy_all()
     assert QApplication.clipboard().text() == data.text()
     assert "\u2029" not in data.text()
+
+
+# ── karta Místa ──
+def _cells(table, row):
+    return [table.item(row, c).text() for c in range(table.columnCount())]
+
+
+def _find(table, x, side=""):
+    return next(r for r in range(table.rowCount()) if _cells(table, r)[:2] == [x, side])
+
+
+def test_click_on_place_row_moves_all_cards(show):
+    w = show()
+    table = w.places_panel.table
+    row = _find(table, "800", "vpravo")
+    table.selectRow(row)
+    table.cellClicked.emit(row, 0)
+    assert w.section_panel._place.x == 800.0
+    assert w.section_panel._place.d["V"] == pytest.approx(-1800.0)
+    assert w.overview_panel.picker.sides["vpravo"].isChecked()
+
+
+def test_chosen_place_is_marked_in_table(show):
+    w = show()
+    table = w.places_panel.table
+    w._pick_x(800.0, "vlevo")
+    assert {i.row() for i in table.selectedIndexes()} == {_find(table, "800", "vlevo")}
+    w._pick_x(333.0, None)
+    assert not table.selectedIndexes()
+
+
+def test_places_can_be_sorted_by_reserve_and_copied(show):
+    from PySide6.QtWidgets import QApplication
+    w = show()
+    panel = w.places_panel
+    panel.btn_by_rf.click()
+    worst = min(w.reserves, key=lambda r: r.RF)
+    assert f"{worst.RF:.2f}" in {_cells(panel.table, r)[2] for r in (0, 1)}
+    panel.btn_copy.click()
+    lines = QApplication.clipboard().text().split("\n")
+    assert lines[0].split("\t")[:3] == ["x [mm]", "strana", "RF"]
+    assert lines[1].split("\t") == _cells(panel.table, 0)
+    panel.btn_by_x.click()
+    assert _cells(panel.table, 0)[0] == "0"
+
+
+# ── karta Kombinace ──
+@pytest.fixture
+def combined(shared_window):
+    from beamer.tests.test_places import _with_combinations
+    w = shared_window
+    state = _with_combinations()
+    state.selected_active_combination_id = "k1"
+    result = solve_beam(state)
+    w.right_tabs.setCurrentIndex(0)
+    w._load_state(state)
+    w._on_compute_done(result, reserves_along_beam(result, state))
+    yield w
+    w.right_tabs.setCurrentIndex(0)
+    _finish(w)
+
+
+def _finish(w):
+    from PySide6.QtWidgets import QApplication
+    if w._combo_worker is not None:
+        w._combo_worker.wait()
+    QApplication.processEvents()
+
+
+def _combo_tab(w):
+    return w.right_tabs.indexOf(w.combinations_panel)
+
+
+def test_combination_tab_is_offered_only_with_more_combinations(show, combined):
+    assert combined.right_tabs.isTabVisible(_combo_tab(combined))
+    w = show()
+    assert not w.right_tabs.isTabVisible(_combo_tab(w))
+
+
+def test_combinations_are_computed_when_tab_is_opened(combined):
+    w = combined
+    assert w._combo_worker is None and w.combinations_panel.table.rowCount() == 0
+    w.right_tabs.setCurrentIndex(_combo_tab(w))
+    _finish(w)
+    table = w.combinations_panel.table
+    assert [_cells(table, r)[0] for r in range(table.rowCount())] == ["Provoz", "Náraz"]
+    assert _cells(table, 0)[1] == f"{min(r.RF for r in w.reserves):.2f}"
+    assert {i.row() for i in table.selectedIndexes()} == {0}
+
+
+def test_click_on_combination_shows_it_and_keeps_table(combined):
+    w = combined
+    w.right_tabs.setCurrentIndex(_combo_tab(w))
+    _finish(w)
+    w._pick_x(100.0, None)
+    w.combinations_panel.table.cellClicked.emit(1, 0)
+    assert w.state.selected_active_combination_id == "k2"
+    assert w.combinations_panel.table.rowCount() == 2
+    result = solve_beam(w.state)
+    w._on_compute_done(result, reserves_along_beam(result, w.state))
+    assert w._combo_worker is None                      # nic se nepočítá znovu
+    assert w.section_panel._place.key == ("crit",)
+    assert {i.row() for i in w.combinations_panel.table.selectedIndexes()} == {1}
+
+
+def test_input_change_discards_combinations_even_while_computing(combined):
+    w = combined
+    w.right_tabs.setCurrentIndex(_combo_tab(w))
+    w._on_input_changed()                               # výpočet kombinací ještě běží
+    _finish(w)
+    assert w.combinations_panel.table.rowCount() == 0
+    result = solve_beam(w.state)
+    w._on_compute_done(result, reserves_along_beam(result, w.state))
+    _finish(w)
+    assert w.combinations_panel.table.rowCount() == 2
+    w.rf_basis_cb.setCurrentIndex(w.rf_basis_cb.findData("ultimate"))
+    _finish(w)
+    _finish(w)
+    assert _cells(w.combinations_panel.table, 0)[1] == f"{min(r.RF for r in w.reserves):.2f}"
 
 
 def test_section_properties_are_optional(show):

@@ -13,15 +13,16 @@ from PySide6.QtWidgets import (
 from ..defaults import create_default_state, create_empty_state
 from .. import project_io
 from ..i18n import tr
-from ..result_text import CRITICAL, pick_x, resolve_place, snap_points
+from ..result_text import CRITICAL, pick_x, place_table, resolve_place, snap_points
 from ..settings import SETTINGS, local
-from .result_panels import OverviewPanel, SectionPanel, scrollable
+from .result_panels import (CombinationsPanel, OverviewPanel, PlacesPanel, SectionPanel,
+                            scrollable)
 from .spin import NoWheelDoubleSpinBox
-from .widgets import InputPanel, ReportPanel
+from .widgets import InputPanel
 from .flow_layout import FlowLayout
 from .plots import (BeamDiagramCanvas, SchemaCanvas, MarginCanvas,
                     StressAlongCanvas, BucklingCanvas)
-from .worker import ComputeWorker
+from .worker import CombinationWorker, ComputeWorker
 from .spin import NoWheelComboBox
 
 
@@ -34,6 +35,11 @@ def _labeled(text, widget):
     h.addWidget(QLabel(text))
     h.addWidget(widget)
     return w
+
+
+def _combinations_title():
+    """Množné číslo; klíč „Kombinace“ je v překladu jednotné (Combination)."""
+    return "Combinations" if SETTINGS.language == "en" else "Kombinace"
 
 
 class MainWindow(QMainWindow):
@@ -53,6 +59,9 @@ class MainWindow(QMainWindow):
         self._place_key = CRITICAL    # zvolené místo, viz result_text.resolve_place
         self._worker = None
         self._recompute_after_worker = False
+        self._combo_worker = None     # výpočet karty Kombinace na pozadí
+        self._combo_summaries = None  # None = kombinace nejsou spočtené pro aktuální zadání
+        self._combo_token = 0         # mění se, když výsledky kombinací přestanou platit
         self._dirty = True            # výsledky je třeba přepočítat
         self._input_revision = 0      # mění se při každé změně výpočetních vstupů
         self._modified = False        # dokument má neuložené změny (ochrana práce)
@@ -257,7 +266,7 @@ class MainWindow(QMainWindow):
         self.center_tabs.addTab(self._section_tab, tr("Průřez a napjatost"))
         splitter.addWidget(self.center_tabs)
 
-        # ── PRAVÝ panel: karty Výsledky / Posouzení / Report ──
+        # ── PRAVÝ panel: karty Výsledky / Posouzení / Místa / Kombinace ──
         self.right_tabs = QTabWidget()
         self.right_tabs.setMinimumWidth(180)
 
@@ -276,8 +285,15 @@ class MainWindow(QMainWindow):
         mv.addWidget(self.margin_canvas)
         self.right_tabs.addTab(margin_tab, tr("Posouzení (RF)"))
 
-        self.report_panel = ReportPanel()
-        self.right_tabs.addTab(self.report_panel, tr("Report"))
+        self.places_panel = PlacesPanel()
+        self.places_panel.place_selected.connect(self._select_place)
+        self.right_tabs.addTab(self.places_panel, tr("Místa"))
+
+        self.combinations_panel = CombinationsPanel()
+        self.combinations_panel.combination_selected.connect(self._on_combination_row)
+        self.right_tabs.addTab(self.combinations_panel, _combinations_title())
+        self.right_tabs.setTabVisible(3, False)       # až od dvou kombinací
+        self.right_tabs.currentChanged.connect(lambda _: self._update_combinations())
 
         self._place_canvases = (self.schema_canvas, self.beam_canvas, self.stress_along_canvas,
                                 self.margin_canvas, self.buckling_canvas, self.section_panel.strip)
@@ -502,8 +518,52 @@ class MainWindow(QMainWindow):
     def _on_show_combination(self, combo_id):
         self.state.selected_active_combination_id = combo_id
         self._update_combo_label()
+        summaries = self._combo_summaries
         self._on_input_changed(refresh_loadcase=False)
+        self._combo_summaries = summaries      # zadání je stejné, jen se zobrazuje jiná
+        self._update_combinations()
         self.compute()
+
+    # ── karta Kombinace ──
+    def _on_combination_row(self, combo_id):
+        if combo_id == self.state.selected_active_combination_id:
+            return
+        self._place_key = CRITICAL             # ukázat nejhorší místo vybrané kombinace
+        self._on_show_combination(combo_id)
+
+    def _discard_combinations(self):
+        self._combo_summaries = None
+        self._combo_token += 1
+        if self._combo_worker is not None:
+            self._combo_worker.requestInterruption()
+        self._update_combinations()
+
+    def _update_combinations(self):
+        """Ukáže kartu od dvou kombinací. Spočte je až při jejím otevření, protože
+        každá kombinace trvá jako celý výpočet."""
+        combinations = getattr(self.state, "load_combinations", None) or []
+        index = self.right_tabs.indexOf(self.combinations_panel)
+        if self.right_tabs.isTabVisible(index) != (len(combinations) > 1):
+            self.right_tabs.setTabVisible(index, len(combinations) > 1)
+        wanted = (self._combo_summaries is None and self.result is not None
+                  and len(combinations) > 1 and self.right_tabs.currentIndex() == index)
+        if wanted and self._combo_worker is None:
+            worker = CombinationWorker(self.state)
+            self._combo_worker = worker
+            token = self._combo_token
+            worker.done.connect(lambda summaries: self._on_combinations_done(summaries, token))
+            worker.finished.connect(self._on_combination_worker_finished)
+            worker.start()
+        self.combinations_panel.show_combinations(
+            self._combo_summaries, self.state.selected_active_combination_id, wanted)
+
+    def _on_combinations_done(self, summaries, token):
+        if token == self._combo_token:         # zadání se mezitím nezměnilo
+            self._combo_summaries = summaries
+
+    def _on_combination_worker_finished(self):
+        self._combo_worker = None
+        self._update_combinations()
 
     def _active_combo_name(self):
         """Název aktuálně zobrazené kombinace, nebo None."""
@@ -535,6 +595,7 @@ class MainWindow(QMainWindow):
         if self.result and self.result.is_stable and self.result.points:
             from ..analysis import reserves_along_beam
             self.reserves = reserves_along_beam(self.result, self.state)
+            self._discard_combinations()
             self._refresh_views()
 
     def _on_sigred_mode(self, _):
@@ -545,6 +606,7 @@ class MainWindow(QMainWindow):
         if self.result and self.result.is_stable and self.result.points:
             from ..analysis import reserves_along_beam
             self.reserves = reserves_along_beam(self.result, self.state)
+            self._discard_combinations()
             self._refresh_views()
 
     def _on_tau_mode(self, _):
@@ -560,6 +622,7 @@ class MainWindow(QMainWindow):
                 self.reserves = reserves_along_beam(self.result, self.state)
             finally:
                 self.statusBar().clearMessage()
+            self._discard_combinations()
             self._refresh_views()
 
     def _apply_results_font(self):
@@ -585,7 +648,10 @@ class MainWindow(QMainWindow):
         self.section_panel.retranslate()
         self.right_tabs.setTabText(0, tr("Výsledky"))
         self.right_tabs.setTabText(1, tr("Posouzení (RF)"))
-        self.right_tabs.setTabText(2, tr("Report"))
+        self.right_tabs.setTabText(2, tr("Místa"))
+        self.right_tabs.setTabText(3, _combinations_title())
+        self.places_panel.retranslate()
+        self.combinations_panel.retranslate()
         self.input_panel.reload_from_state()
         self._sec_sig = None
         self._live_update_section()
@@ -603,6 +669,7 @@ class MainWindow(QMainWindow):
             self._update_title()      # tečka neuložených změn v titulku
         self.dirty_lbl.setText("● " + tr("změněno – stiskněte Spočítat"))
         self._invalidate_results()
+        self._discard_combinations()
         try:
             self._plot_schema()                   # živý náhled zadání (bez reakcí)
         except Exception:
@@ -763,12 +830,13 @@ class MainWindow(QMainWindow):
         stable = bool(self.result and self.result.is_stable and self.result.points)
         self._parts_crit = (critical_per_part(self.state, self.reserves)
                             if stable else [])
+        self._refresh_places()
         self._show_place()
         if stable:
             self.section_panel.strip.plot(self.reserves, self._parts_crit)
         self.margin_canvas.plot(self.reserves)
         self.stress_along_canvas.plot(self.reserves)
-        self.report_panel.set_context(self.result, self.state, self.reserves)
+        self._update_combinations()
         self._refresh_results_text()
         # vzpěr je drahý → nepřepočítávat automaticky; jen zneplatnit (přepočte se
         # tlačítkem nebo při přepnutí na kartu Vzpěr)
@@ -827,6 +895,7 @@ class MainWindow(QMainWindow):
         except Exception:
             pass
         self._refresh_results_text()
+        self._refresh_places()
         self._show_place()              # nové kontrolní body i ve výběru místa
 
     # ── zvolené místo na nosníku (společné pro karty Výsledky a Průřez) ──
@@ -844,6 +913,9 @@ class MainWindow(QMainWindow):
     def _on_chart_click(self, x, tolerance):
         points = snap_points(self.state, self.result, self.reserves)
         self._pick_x(pick_x(x, tolerance, points, float(self.result.points[-1].x)), None)
+
+    def _refresh_places(self):
+        self.places_panel.show_places(place_table(self.state, self.result, self.reserves))
 
     def _sync_place_line(self):
         """Čára zvoleného místa ve všech grafech; bez výsledku žádná."""
@@ -883,6 +955,7 @@ class MainWindow(QMainWindow):
                 self._live_section(), "⚠ " + tr(self.result.error_message))
         else:
             self.section_panel.forget_place()
+        self.places_panel.mark_place(place)
         self._sync_place_line()
 
     def _invalidate_results(self):
@@ -896,7 +969,7 @@ class MainWindow(QMainWindow):
         self.beam_canvas.plot(self.state, None)
         self.margin_canvas.plot([])
         self.stress_along_canvas.plot([])
-        self.report_panel.set_context(None, self.state, [])
+        self._refresh_places()
         self._reset_buckling()
         self._show_place()
         self._sec_sig = None
@@ -927,6 +1000,9 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event):
         if self._confirm_discard():
+            if self._combo_worker is not None:      # běžící vlákno nesmí přežít okno
+                self._combo_worker.requestInterruption()
+                self._combo_worker.wait()
             event.accept()
         else:
             event.ignore()
@@ -966,6 +1042,7 @@ class MainWindow(QMainWindow):
         self.reserves = []
         self._place_key = CRITICAL
         self.state = state
+        self._discard_combinations()
         self.input_panel.state = self.state
         self.input_panel.reload_from_state()
         # synchronizace přepínačů v horní liště se stavem (bez vyvolání přepočtu)

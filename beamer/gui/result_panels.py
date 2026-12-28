@@ -1,20 +1,23 @@
-"""Karty Výsledky a Průřez: kopírovatelný text, výběr místa, zvýrazněný RF."""
+"""Karty Výsledky, Průřez, Místa a Kombinace: kopírování, výběr místa, zvýrazněný RF."""
 from __future__ import annotations
 
 from PySide6.QtCore import QMimeData, Qt, Signal
-from PySide6.QtGui import QFontMetricsF, QTextBlockFormat, QTextCursor, QTextOption
+from PySide6.QtGui import (QBrush, QColor, QFontMetricsF, QKeySequence, QTextBlockFormat,
+                           QTextCursor, QTextOption)
 from PySide6.QtWidgets import (
-    QApplication, QButtonGroup, QCheckBox, QFrame, QHBoxLayout, QLabel,
-    QPushButton, QScrollArea, QSizePolicy, QSplitter, QTextEdit, QVBoxLayout, QWidget,
+    QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QFrame, QHBoxLayout, QHeaderView,
+    QLabel, QPushButton, QScrollArea, QSizePolicy, QSplitter, QTableWidget, QTableWidgetItem,
+    QTextEdit, QVBoxLayout, QWidget,
 )
 
 from ..i18n import tr
-from ..result_text import (num, overview_rows, pos, property_rows, reserve_status,
-                           section_rows, to_text)
+from ..result_text import (Table, combination_table, num, overview_rows, pos, property_rows,
+                           reserve_status, section_rows, sorted_by_reserve, to_text)
 from ..settings import SETTINGS
 from .flow_layout import FlowLayout
 from .plots import RFStripCanvas, SectionCanvas, StressCanvas
 from .spin import NoWheelComboBox, NoWheelDoubleSpinBox
+from .theme import tokens
 
 
 class TableText(QTextEdit):
@@ -405,3 +408,196 @@ class SectionPanel(QWidget):
             rows = [*rows, [], *property_rows(section)]
         self.btn_copy.setEnabled(self._place is not None)
         self.text.set_rows(rows)
+
+
+class ResultTable(QTableWidget):
+    """Tabulka jen pro čtení. Klik na řádek ho vybere v celém programu, Ctrl+C
+    zkopíruje označené řádky, nejnižší RF je tučně červeně."""
+    row_chosen = Signal(tuple)
+    WRAPPED = 135                       # nejmenší šířka zalamovaného sloupce
+
+    def __init__(self, text_columns, rf_header, wrapped):
+        super().__init__(0, 0)
+        self._text_columns = text_columns       # sloupce zarovnané vlevo
+        self._rf_header = rf_header
+        self._wrapped = wrapped                 # sloupec, který vyplní volné místo
+        self.setObjectName("resultTable")
+        self._table = Table([], [])
+        self.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.setWordWrap(True)
+        self.verticalHeader().setVisible(False)
+        self.verticalHeader().setMinimumSectionSize(16)
+        self.horizontalHeader().setHighlightSections(False)
+        self.horizontalHeader().setMinimumSectionSize(30)
+        self.setHorizontalScrollMode(QAbstractItemView.ScrollPerPixel)
+        self.cellClicked.connect(self._on_click)
+
+    def _on_click(self, row, _column):
+        if len(self.selectionModel().selectedRows()) <= 1:   # tažením se jen označuje ke kopírování
+            self.row_chosen.emit(self._table.rows[row].key)
+
+    def show_table(self, table):
+        self._table = table
+        self.clearContents()
+        self.setRowCount(len(table.rows))
+        self.setColumnCount(len(table.header))
+        self.setHorizontalHeaderLabels([h.replace(" [", "\n[") for h in table.header])
+        lowest = min((r.rf for r in table.rows if r.rf is not None), default=None)
+        red = QBrush(QColor(tokens(SETTINGS.theme)["danger_fg"]))
+        for i, row in enumerate(table.rows):
+            for j, text in enumerate(row.cells):
+                item = QTableWidgetItem(text)
+                left = j in self._text_columns
+                item.setTextAlignment(Qt.AlignVCenter | (Qt.AlignLeft if left else Qt.AlignRight))
+                if table.header[j] == self._rf_header and row.rf is not None and row.rf == lowest:
+                    font = item.font()
+                    font.setBold(True)
+                    item.setFont(font)
+                    item.setForeground(red)
+                self.setItem(i, j, item)
+        self._fit_columns()
+
+    def _fit_columns(self):
+        """Sloupce podle obsahu; zalamovaný vyplní zbytek a určí výšku řádku."""
+        if not self.columnCount():
+            return
+        self.horizontalHeader().setSectionResizeMode(QHeaderView.Interactive)
+        self.resizeColumnsToContents()
+        used = sum(self.columnWidth(j) for j in range(self.columnCount()) if j != self._wrapped)
+        width = max(self.WRAPPED, self.viewport().width() - used)
+        self.setColumnWidth(self._wrapped, width)
+        metrics = self.fontMetrics()
+        for i in range(self.rowCount()):
+            text = metrics.boundingRect(0, 0, width - 22, 10000, Qt.TextWordWrap,
+                                        self.item(i, self._wrapped).text())
+            self.setRowHeight(i, max(metrics.height(), text.height()) + 8)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if event.size().width() != event.oldSize().width():
+            self._fit_columns()
+
+    def mark(self, wanted):
+        """Označí řádky, pro které `wanted(key)` platí. Nic nevybírá."""
+        rows = [i for i, r in enumerate(self._table.rows) if wanted(r.key)]
+        self.clearSelection()
+        if rows:
+            self.selectRow(rows[0])
+            self.scrollToItem(self.item(rows[0], 0))
+
+    def _copy(self, rows):
+        QApplication.clipboard().setText(to_text([self._table.header, *(r.cells for r in rows)]))
+
+    def copy_all(self):
+        self._copy(self._table.rows)
+
+    def keyPressEvent(self, event):
+        if event.matches(QKeySequence.Copy):
+            self._copy([self._table.rows[i.row()] for i in
+                        sorted(self.selectionModel().selectedRows(), key=lambda i: i.row())])
+        elif event.key() in (Qt.Key_Return, Qt.Key_Enter) and self.currentRow() >= 0:
+            self.row_chosen.emit(self._table.rows[self.currentRow()].key)
+        else:
+            super().keyPressEvent(event)
+
+
+class PlacesPanel(QWidget):
+    """Karta Místa: důležitá místa nosníku vedle sebe."""
+    place_selected = Signal(tuple)
+
+    def __init__(self):
+        super().__init__()
+        self._table = Table([], [])
+        v = QVBoxLayout(self)
+        v.setContentsMargins(4, 4, 4, 4)
+        bar = FlowLayout(h_spacing=6, v_spacing=4)
+        self.btn_by_x, self.btn_by_rf = QPushButton(), QPushButton()
+        self._order = QButtonGroup(self)
+        for b in (self.btn_by_x, self.btn_by_rf):
+            b.setCheckable(True)
+            b.setObjectName("choice")
+            self._order.addButton(b)
+            bar.addWidget(b)
+        self.btn_by_x.setChecked(True)
+        self.btn_by_rf.toggled.connect(self._render)
+        self.table = ResultTable((1, 3), "RF", 3)
+        self.table.row_chosen.connect(self.place_selected)
+        self.btn_copy = _copy_button(self.table)
+        bar.addWidget(self.btn_copy)
+        v.addLayout(bar)
+        v.addWidget(self.table, 1)
+        self.note = QLabel()
+        self.note.setObjectName("hint")
+        self.note.setWordWrap(True)
+        v.addWidget(self.note)
+        self._place = None
+        self.retranslate()
+
+    def retranslate(self):
+        self.btn_by_x.setText(tr("Podle x"))
+        self.btn_by_rf.setText(tr("Od nejnižšího RF"))
+        self.btn_copy.setText(tr("Kopírovat vše"))
+        self._render()
+
+    def show_places(self, table):
+        self._table = table
+        self._render()
+
+    def _render(self, _=None):
+        rows = self._table.rows
+        if self.btn_by_rf.isChecked():
+            rows = sorted_by_reserve(rows)
+        self.table.show_table(Table(self._table.header, rows))
+        self.btn_copy.setEnabled(bool(rows))
+        self.note.setText(tr("Klik na řádek vybere místo v grafech i na kartách.") if rows
+                          else tr("(stiskněte Spočítat)"))
+        self.mark_place(self._place)
+
+    def mark_place(self, place):
+        self._place = place
+        side = None if place is None else place.d["seg_side"]
+        self.table.mark(lambda key: place is not None and abs(key[1] - place.x) <= 0.05
+                        and (key[2] is None or key[2] == side))
+
+
+class CombinationsPanel(QWidget):
+    """Karta Kombinace: nejhorší místo a extrémy každé kombinace."""
+    combination_selected = Signal(str)
+
+    def __init__(self):
+        super().__init__()
+        self._summaries = None
+        self._computing = False
+        self._active = None
+        v = QVBoxLayout(self)
+        v.setContentsMargins(4, 4, 4, 4)
+        self.table = ResultTable((0, 3), "RF min", 0)
+        self.table.row_chosen.connect(lambda key: self.combination_selected.emit(key[0]))
+        bar = FlowLayout(h_spacing=6, v_spacing=4)
+        self.btn_copy = _copy_button(self.table)
+        bar.addWidget(self.btn_copy)
+        v.addLayout(bar)
+        v.addWidget(self.table, 1)
+        self.note = QLabel()
+        self.note.setObjectName("hint")
+        self.note.setWordWrap(True)
+        v.addWidget(self.note)
+        self.retranslate()
+
+    def retranslate(self):
+        self.btn_copy.setText(tr("Kopírovat vše"))
+        self._render()
+
+    def show_combinations(self, summaries, active, computing=False):
+        """`summaries` None = nespočteno; `active` = id zobrazené kombinace."""
+        self._summaries, self._active, self._computing = summaries, active, computing
+        self._render()
+
+    def _render(self):
+        ready = bool(self._summaries)
+        self.table.show_table(combination_table(self._summaries) if ready else Table([], []))
+        self.table.mark(lambda key: key[0] == self._active)
+        self.btn_copy.setEnabled(ready)
+        self.note.setText(tr("Klik na řádek zobrazí kombinaci.") if ready
+                          else tr("Počítám…") if self._computing else tr("(stiskněte Spočítat)"))

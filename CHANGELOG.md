@@ -4,6 +4,15 @@ Version format: **X.XX**
 
 ## Unreleased
 
+- **Key places tab** replaces the Report tab: the critical section, peaks of
+  M, V and Mk, supports, segment boundaries and control points are listed side
+  by side with internal forces and RF. Click a row to select the place in the
+  charts and on the other tabs, sort by x or by RF, copy to Excel.
+- **Combinations tab** (shown from two load combinations) compares the lowest
+  RF, its place and the extremes of every combination. Click a row to show it.
+- Fixed: the peaks offered by the Report tab included places that are not peaks
+  (rounding noise on a constant torque, a mere change of slope).
+- Results tab: warping rate θ' at the chosen x for Vlasov torsion.
 - Chart legends show small values, such as rotation in radians, with three
   significant digits instead of 0.00.
 

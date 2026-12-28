@@ -264,6 +264,7 @@ def test_loading_state_invalidates_result_and_queues_recompute_for_running_worke
         input_panel=panel, rf_basis_cb=Combo(), sigred_cb=Combo(), tau_cb=Combo(),
         _lc_dialog=None, _sec_sig="old", _modified=True, _current_file="old.json",
         _live_update_section=lambda: calls.append("section"),
+        _discard_combinations=lambda: calls.append("combinations"),
         _refresh_views=lambda: calls.append("views"),
         compute=lambda: calls.append("compute"), _update_title=lambda: None,
     )
@@ -278,4 +279,5 @@ def test_loading_state_invalidates_result_and_queues_recompute_for_running_worke
     assert window.reserves == []
     assert window._place_key == ("crit",)
     assert window._recompute_after_worker is True
+    assert "combinations" in calls
     assert "compute" not in calls

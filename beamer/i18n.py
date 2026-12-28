@@ -119,8 +119,6 @@ EN = {
     "analyticky (W_pl/W_el)": "analytic (W_pl/W_el)",
     "tabulkově (známé profily)": "tabular (known profiles)",
     # výsledky
-    "Veličina": "Quantity",
-    "Hodnota": "Value",
     "— Průřez —": "— Cross-section —",
     "— Průřez (uprostřed) —": "— Cross-section (midspan) —",
     "metoda IT/Iω": "IT/Iω method",
@@ -281,9 +279,6 @@ EN = {
         "minimum RF along beam (envelope of %d combinations)",
     "min(Re,Rm)": "min(Re,Rm)",
     "Velikost písma:": "Font size:",
-    "Tip: opakovaný klik na Max cykluje mezi špičkami veličiny.":
-        "Tip: repeated clicks on Max cycle through the peaks of the quantity.",
-    "špička %d/%d |%s|": "peak %d/%d |%s|",
     "Profil uložen do uživatelské knihovny: ": "Profile saved to user library: ",
     "Profil publikován do sdílené knihovny: ": "Profile published to shared library: ",
     # kontrolní body
@@ -321,28 +316,8 @@ EN = {
     "VVÚ v jednom grafu": "Diagrams in one chart",
     "Průřez a napjatost": "Cross-section & stress",
     "Posouzení (RF)": "Assessment (RF)",
-    # karta Report (hodnoty ve zvoleném řezu)
-    "Report": "Report",
-    "Souřadnice x [mm]:": "Coordinate x [mm]:",
-    "Zobrazit": "Show",
-    "Max |V|": "Max |V|",
-    "Max |M|": "Max |M|",
-    "Max |Mk|": "Max |Mk|",
-    "Kritický (min RF)": "Critical (min RF)",
-    "Spusťte výpočet (Spočítat) a zvolte řez.":
-        "Run the analysis (Calculate) and pick a section.",
-    "Výsledek není k dispozici (nosník nestabilní?).":
-        "No result available (unstable beam?).",
     "Výsledek není k dispozici.": "No result available.",
-    "Řez": "Section",
-    "— Vnitřní účinky —": "— Internal forces —",
-    "— Průřez v řezu —": "— Cross-section at x —",
-    "— Napětí —": "— Stress —",
-    "— Materiál / posouzení —": "— Material / assessment —",
     "materiál": "material",
-    "w (průhyb) [mm]": "w (deflection) [mm]",
-    "φ (ohyb. pootočení) [°]": "φ (bending rotation) [°]",
-    "θ (torzní pootočení) [°]": "θ (torsional rotation) [°]",
     "změněno – stiskněte Spočítat": "changed – press Calculate",
     "Nelze načíst: ": "Cannot load: ",
     "Importovat Ministatik (*.nos)…": "Import Ministatik (*.nos)…",
@@ -498,7 +473,6 @@ EN = {
     "název profilu": "profile name",
     # osový posun / prodloužení
     "u – osový posun (prodloužení) [mm]": "u – axial displacement (elongation) [mm]",
-    "u (osový posun) [mm]": "u (axial displacement) [mm]",
     "  celkové prodloužení ΔL: ": "  total elongation ΔL: ",
     # plasticita – vysvětlení
     "  α_pl v řídicím řezu: zadaná %s, uplatněná %s":
@@ -836,7 +810,6 @@ EN = {
     "My (kolem y):": "My (about y):",
     "Mz (kolem z):": "Mz (about z):",
     "Složený průřez – napětí per materiál (σ, τ, σ_red):": "Composite section – stress per material (σ, τ, σ_red):",
-    "  — per materiál (σ / τ / σ_red) —": "  — per material (σ / τ / σ_red) —",
     "  ⚠ FEM pole selhalo – jen normálové σ (τ=0)!": "  ⚠ FEM field failed – normal σ only (τ=0)!",
     "  σ_red = konzervativní σ⊕τ (špičky sečteny)": "  σ_red = conservative σ⊕τ (peaks added)",
     "  Důvod": "  Reason",
@@ -909,6 +882,21 @@ EN = {
     "řez vyhovuje": "section passes",
     "řez nevyhovuje": "section FAILS",
     "rozhoduje": "governed by",
+    # karty Místa a Kombinace
+    "Místa": "Key places",
+    "Podle x": "By x",
+    "Od nejnižšího RF": "Lowest RF first",
+    "strana": "side",
+    "proč": "why",
+    "největší": "largest",
+    "%d. špička %s": "peak %d of %s",
+    "podpora": "support",
+    "rozhraní úseků": "segment boundary",
+    "nejnižší RF": "lowest RF",
+    "θ' (deplanace)": "θ' (warping)",
+    "Klik na řádek vybere místo v grafech i na kartách.":
+        "Click a row to select the place in the charts and on the tabs.",
+    "Klik na řádek zobrazí kombinaci.": "Click a row to show the combination.",
     "nejhorší místo nosníku": "worst point of the beam",
     "ZATÍŽENÍ ŘEZU": "SECTION LOADS",
     "NAPĚTÍ": "STRESS",

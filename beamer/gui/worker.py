@@ -7,6 +7,7 @@ from PySide6.QtCore import QThread, Signal
 
 from ..solver import solve_beam
 from ..analysis import reserves_along_beam
+from ..result_text import CombinationSummary, summarize_combination
 
 
 class ComputeWorker(QThread):
@@ -31,3 +32,23 @@ class ComputeWorker(QThread):
             reserves = []
         self.progress.emit(1.0)
         self.done.emit(result, reserves)
+
+
+class CombinationWorker(QThread):
+    """Spočte všechny kombinace pro kartu Kombinace (každá = celý výpočet)."""
+    done = Signal(object)               # list[CombinationSummary]
+
+    def __init__(self, state):
+        super().__init__()
+        self.state = copy.deepcopy(state)
+
+    def run(self):
+        summaries = []
+        for combination in self.state.load_combinations:
+            if self.isInterruptionRequested():
+                return
+            try:
+                summaries.append(summarize_combination(self.state, combination))
+            except Exception as error:          # jedna vadná kombinace nesmí skrýt ostatní
+                summaries.append(CombinationSummary(combination.id, combination.name, str(error)))
+        self.done.emit(summaries)
