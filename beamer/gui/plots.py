@@ -48,10 +48,34 @@ def apply_chart_theme(theme: str = "system"):
     _PANEL = "#ffffff"
 
 
+HEAD, FOOT = 28, 30      # místo pro nadpis s legendou a pro popisek osy x [pt]
+
+
 class MplCanvas(FigureCanvasQTAgg):
     def __init__(self, nrows=1, ncols=1, figsize=(5, 4)):
         self.fig = Figure(figsize=figsize, layout="constrained")
+        self._stack = None          # (počet grafů, místo nad grafem, mezera) [pt]
         super().__init__(self.fig)
+
+    def stack_axes(self, count, head, gap):
+        """Okraje grafů pod sebou v bodech, ne v podílu výšky: nadpis prvního
+        grafu a popisek osy se tak vejdou i při malém počtu grafů."""
+        self._stack = count, head, gap
+        self._fit_stack()
+
+    def _fit_stack(self):
+        if self._stack is None or self.fig.get_layout_engine() is not None:
+            return
+        count, head, gap = self._stack
+        height = self.fig.get_figheight() * 72
+        axis = max((height - head - FOOT - (count - 1) * gap) / count, 10.0)
+        if height > head + FOOT + 10:
+            self.fig.subplots_adjust(left=ALIGN_LEFT, right=ALIGN_RIGHT, top=1 - head / height,
+                                     bottom=FOOT / height, hspace=gap / axis)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._fit_stack()
 
     def draw(self):
         for ax in self.fig.axes:
@@ -877,8 +901,7 @@ class BeamDiagramCanvas(BeamAxisCanvas):
         # shodné okraje + x-rozsah jako schéma → svislé lícování nosníku a křivek
         axes[-1].set_xlim(-X_PAD * xL, (1 + X_PAD) * xL)
         axes[-1].set_xlabel("x [mm]", fontsize=8)
-        self.fig.subplots_adjust(left=ALIGN_LEFT, right=ALIGN_RIGHT,
-                                 top=0.97, bottom=0.05, hspace=0.42)
+        self.stack_axes(len(specs), HEAD, HEAD + 6)
 
     def _plot_combined(self, x, d):
         """Jeden graf VVÚ s více osami seskupenými dle jednotek;
@@ -999,8 +1022,7 @@ class StressAlongCanvas(BeamAxisCanvas):
             ax.set_ylim(-0.05 * span, amax + 0.08 * span)   # napětí ≥ 0 (obálka)
         axes[-1].set_xlim(-X_PAD * xL, (1 + X_PAD) * xL)
         axes[-1].set_xlabel("x [mm]", fontsize=8)
-        self.fig.subplots_adjust(left=ALIGN_LEFT, right=ALIGN_RIGHT,
-                                 top=0.96, bottom=0.06, hspace=0.42)
+        self.stack_axes(len(specs), HEAD, HEAD + 6)
         self.draw()
 
 
@@ -1081,8 +1103,7 @@ class EnvelopeCanvas(MplCanvas):
             ax.tick_params(labelsize=7)
             ax.set_xlim(-X_PAD * xL, (1 + X_PAD) * xL)
         axes[-1].set_xlabel("x [mm]", fontsize=8)
-        self.fig.subplots_adjust(left=ALIGN_LEFT, right=ALIGN_RIGHT,
-                                 top=0.95, bottom=0.06, hspace=0.42)
+        self.stack_axes(len(axes), 20, 36)      # čísla na ose x má každý graf
         self.draw()
 
 
