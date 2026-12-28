@@ -10,7 +10,7 @@ reserve-factor assessment.
 
 Python · PySide6 · NumPy · Matplotlib · SciPy.
 
-Current release: **1.44** · **[⬇ Download BEAMER for Windows (.exe)](https://github.com/mrSpringpeace/BEAMER/releases/latest)**
+Current release: **1.45** · **[⬇ Download BEAMER for Windows (.exe)](https://github.com/mrSpringpeace/BEAMER/releases/latest)**
 
 [![tests](https://github.com/mrSpringpeace/BEAMER/actions/workflows/tests.yml/badge.svg)](https://github.com/mrSpringpeace/BEAMER/actions/workflows/tests.yml)
 [![Discord](https://img.shields.io/badge/Discord-join%20the%20chat-5865F2?logo=discord&logoColor=white)](https://discord.gg/qHYEwrkfWm)
