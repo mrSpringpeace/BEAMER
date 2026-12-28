@@ -141,8 +141,8 @@ To package BEAMER into a single standalone `.exe`, see
 ## Documentation
 
 A full user manual is available:
-[manual/BEAMER_manual_EN_v1.44.docx](manual/BEAMER_manual_EN_v1.44.docx)
-(covers v1.44; older editions are kept in [manual/](manual/)).
+[manual/BEAMER_manual_EN_v1.47.docx](manual/BEAMER_manual_EN_v1.47.docx)
+(covers v1.47; older editions are kept in [manual/](manual/)).
 
 ## Tests
 
