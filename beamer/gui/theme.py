@@ -1,75 +1,87 @@
-"""Vzhled aplikace (světlý / tmavý motiv) – design tokeny + Qt style sheet (QSS).
+"""Vzhled aplikace (šedý / světlý / tmavý motiv) – design tokeny + Qt style sheet (QSS).
 
-Inspirováno přístupem z projektu OpenAPL: dvě sady tokenů (light, dark) plní jeden
-QSS builder. Klíčové pravidlo pro čistý tmavý režim: pozadí kreslí jen *kontejnery*,
-`QLabel` je průhledný – text tak nikdy nesedí na obdélníku jiného odstínu než panel
-za ním. Motiv se nastaví přes :func:`apply_theme` na QApplication.
+Tokeny i pravidla jsou převzaté z projektu OpenAPL: rovné plochy, jeden zvýrazňující
+odstín, zaoblené jen ovládací prvky. Klíčové pravidlo pro čistý tmavý režim: pozadí
+kreslí jen *kontejnery*, `QLabel` je průhledný – text tak nikdy nesedí na obdélníku
+jiného odstínu než panel za ním. Motiv se nastaví přes :func:`apply_theme`.
 
-Motiv „system" se rozliší podle systémové palety (tmavé pozadí okna → dark).
+Motiv „system" je podle nastavení Windows světlý, nebo tmavý.
 """
 from __future__ import annotations
 
 # ── design tokeny ────────────────────────────────────────────────────────────
-# s0 = okno/stránka, s1 = jemný panel, s2 = vyvýšený povrch (vstupy, karty).
-LIGHT = {
-    "s0": "#f4f6f9", "s1": "#eef2f7", "s2": "#ffffff",
-    "border": "#dfe4ea", "border_strong": "#c2cad4",
-    "text": "#1f2733", "text2": "#55606e", "muted": "#8a94a2",
-    "accent": "#2f6fb0", "accent_bg": "#e6f1fb", "accent_fg": "#185fa5",
+# shell = nabídka a stavový řádek, s0 = pracovní plocha, s1 = navigace a hlavičky,
+# s2 = vstupní pole. Text má na všech čtyřech kontrast aspoň 4,5 : 1 (test_theme.py).
+# ok/danger = výsledek posouzení, attn = upozornění.
+GREY = {
+    "shell": "#c6cad0", "s0": "#e9ebee", "s1": "#d4d7dc", "s2": "#f8f9fa",
+    "border": "#bfc4cb", "border_strong": "#a4abb4",
+    "text": "#181d23", "text2": "#3d4650", "muted": "#48525c",
+    "accent": "#1b5da6", "accent_bg": "#cddff1", "accent_fg": "#0f4680",
     "on_accent": "#ffffff",
-    "ok_fg": "#1e7d46", "danger_fg": "#b3261e",
-    "header_bg": "#e9e9e9", "header_bg_open": "#e0e4ea",
+    "ok_fg": "#14532f", "ok_bg": "#cfe3d6", "ok_border": "#7fa68d",
+    "danger_fg": "#8f1a13", "danger_bg": "#f0d4d0", "danger_border": "#c98e86",
+    "warn_fg": "#74390a",
+    "attn_fg": "#6e3a00", "attn_bg": "#f2dfc2",
+}
+LIGHT = {
+    "shell": "#e6e9ed", "s0": "#ffffff", "s1": "#f1f3f5", "s2": "#ffffff",
+    "border": "#d2d7dd", "border_strong": "#b4bcc5",
+    "text": "#181d23", "text2": "#414b56", "muted": "#59636e",
+    "accent": "#1b5da6", "accent_bg": "#dceafa", "accent_fg": "#0f4680",
+    "on_accent": "#ffffff",
+    "ok_fg": "#1a683b", "ok_bg": "#e2f0e7", "ok_border": "#8fb69a",
+    "danger_fg": "#a8241b", "danger_bg": "#fbe3e0", "danger_border": "#d39a92",
+    "warn_fg": "#8f430c",
+    "attn_fg": "#7d4300", "attn_bg": "#fdecd2",
 }
 DARK = {
-    "s0": "#1b222c", "s1": "#222b37", "s2": "#2a3441",
-    "border": "#38424f", "border_strong": "#4a5666",
-    "text": "#e7edf3", "text2": "#aeb8c4", "muted": "#8492a0",
-    "accent": "#5b9bd9", "accent_bg": "#1d3346", "accent_fg": "#aacdf0",
-    "on_accent": "#0b0f14",
-    "ok_fg": "#7fcf9a", "danger_fg": "#e8917f",
-    "header_bg": "#2f3a48", "header_bg_open": "#33445a",
+    "shell": "#111316", "s0": "#1d2126", "s1": "#171a1e", "s2": "#282d34",
+    "border": "#343a43", "border_strong": "#4a525d",
+    "text": "#e2e6eb", "text2": "#b4bcc6", "muted": "#949eaa",
+    "accent": "#6aaae8", "accent_bg": "#1c3652", "accent_fg": "#b9d8f7",
+    "on_accent": "#0c1a28",
+    "ok_fg": "#7fcf9a", "ok_bg": "#20382a", "ok_border": "#4f765c",
+    "danger_fg": "#f0998c", "danger_bg": "#442420", "danger_border": "#8a5a53",
+    "warn_fg": "#e8b07f",
+    "attn_fg": "#edb768", "attn_bg": "#3e301a",
 }
-_TOKENS = {"light": LIGHT, "dark": DARK}
+_TOKENS = {"grey": GREY, "light": LIGHT, "dark": DARK}
 
 
 def resolve(theme: str) -> str:
-    """Přeloží 'system' na 'light'/'dark' podle systémové palety; jinak vrátí vstup."""
-    if theme in ("light", "dark"):
-        return theme
-    try:
-        from PySide6.QtWidgets import QApplication
-        app = QApplication.instance()
-        if app is not None:
-            c = app.palette().window().color()
-            # perceived brightness
-            if (0.299*c.red() + 0.587*c.green() + 0.114*c.blue()) < 128:
-                return "dark"
-    except Exception:
-        pass
-    return "light"
+    """Přeloží 'system' na 'light'/'dark' podle Windows, neznámý motiv na 'grey'."""
+    if theme != "system":
+        return theme if theme in _TOKENS else "grey"
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QGuiApplication
+    # ne podle palety aplikace: tu už přebarvil dříve zvolený motiv
+    app = QGuiApplication.instance()
+    dark = app is not None and app.styleHints().colorScheme() == Qt.ColorScheme.Dark
+    return "dark" if dark else "light"
 
 
 def tokens(theme: str) -> dict:
-    return _TOKENS.get(resolve(theme), LIGHT)
+    return _TOKENS[resolve(theme)]
 
 
-def _chevron_svg(color: str) -> str:
-    """Zapíše tenkou šipku dolů (chevron) v barvě `color` jako SVG a vrátí cestu
-    pro QSS `url(...)`. Převzato z OpenAPL – nahrazuje Qt výchozí „krabicový"
-    trojúhelník u rozbalovátek. Cache per barva v temp adresáři."""
+def _svg(color: str, name: str) -> str:
+    """Zapíše tenkou šipku dolů nebo fajfku v barvě `color` jako SVG a vrátí cestu
+    pro QSS `url(...)`. Cache per barva v temp adresáři; nejde-li zapsat, vrátí ""."""
     import hashlib
     import tempfile
     from pathlib import Path
+    shape = {"down": "M3 4.5 L6 7.5 L9 4.5", "tick": "M2.5 6.2 L5 8.7 L9.5 3.5"}[name]
     cache = (Path(tempfile.gettempdir()) / "beamer_theme"
              / hashlib.md5(color.encode()).hexdigest()[:8])
-    svg = cache / "down.svg"
+    svg = cache / f"{name}.svg"
     try:
         if not svg.exists():
             cache.mkdir(parents=True, exist_ok=True)
             svg.write_text(
                 '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 12" fill="none" '
                 f'stroke="{color}" stroke-width="1.5" stroke-linecap="round" '
-                'stroke-linejoin="round"><path d="M3 4.5 L6 7.5 L9 4.5"/></svg>',
+                f'stroke-linejoin="round"><path d="{shape}"/></svg>',
                 encoding="utf-8")
     except OSError:
         return ""
@@ -78,9 +90,10 @@ def _chevron_svg(color: str) -> str:
 
 def build_qss(theme: str) -> str:
     t = tokens(theme)
-    chev = _chevron_svg(t["text2"])
+    chev, tick = _svg(t["text2"], "down"), _svg(t["on_accent"], "tick")
     arrow = (f'QComboBox::down-arrow {{ image: url("{chev}"); width: 10px; height: 10px; }}'
              if chev else "")
+    check = f'image: url("{tick}");' if tick else ""
     return f"""
     /* Základ: barva textu všude; pozadí kreslí jen kontejnery, QLabel je průhledný,
        takže text vždy odpovídá panelu za ním (čitelnost v tmavém režimu). */
@@ -88,19 +101,33 @@ def build_qss(theme: str) -> str:
     QMainWindow, QDialog {{ background: {t['s0']}; }}
     QLabel {{ background: transparent; }}
     QLabel#hint {{ color: {t['muted']}; font-size: 11px; }}
-    QLabel#groupTitle {{ color: {t['text']}; font-weight: bold; font-size: 13px;
-        padding: 2px 0 3px 0; border-bottom: 1px solid {t['border']}; }}
+    QLabel#dirty {{ color: {t['danger_fg']}; font-weight: bold; }}
+    QLabel#notice {{ background: {t['attn_bg']}; color: {t['attn_fg']};
+        padding: 4px; font-size: 11px; }}
+    QLabel#groupTitle {{ color: {t['text']}; font-weight: 600; font-size: 17px;
+        padding: 2px 0 6px 0; }}
     QToolTip {{ background: {t['s2']}; color: {t['text']}; border: 1px solid {t['border']}; }}
+
+    /* Řídicí RF na kartě Průřez */
+    QWidget#rfBand {{ background: {t['s1']}; border: 1px solid {t['border_strong']};
+        border-radius: 3px; }}
+    QWidget#rfBand[rf="ok"] {{ background: {t['ok_bg']}; border-color: {t['ok_border']}; }}
+    QWidget#rfBand[rf="bad"] {{ background: {t['danger_bg']}; border-color: {t['danger_border']}; }}
+    QLabel#rfValue {{ font-size: 20px; font-weight: bold; }}
+    QLabel#rfValue[rf="ok"], QLabel#rfText[rf="ok"] {{ color: {t['ok_fg']}; }}
+    QLabel#rfValue[rf="bad"], QLabel#rfText[rf="bad"] {{ color: {t['danger_fg']}; }}
 
     QLineEdit, QPlainTextEdit, QTextEdit, QSpinBox, QDoubleSpinBox, QComboBox, QAbstractSpinBox {{
         background: {t['s2']}; color: {t['text']};
-        border: 1px solid {t['border_strong']}; border-radius: 6px;
-        padding: 2px 6px; selection-background-color: {t['accent']};
+        border: 1px solid {t['border_strong']}; border-radius: 3px;
+        padding: 2px 7px; selection-background-color: {t['accent']};
         selection-color: {t['on_accent']};
     }}
     QLineEdit:focus, QPlainTextEdit:focus, QTextEdit:focus, QSpinBox:focus,
     QDoubleSpinBox:focus, QComboBox:focus,
     QAbstractSpinBox:focus {{ border: 1px solid {t['accent']}; }}
+    QLineEdit:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled, QComboBox:disabled {{
+        color: {t['muted']}; background: {t['s1']}; border-color: {t['border']}; }}
     QComboBox {{ padding-right: 18px; }}
     QComboBox::drop-down {{ subcontrol-origin: padding; subcontrol-position: center right;
         width: 18px; border: none; background: transparent; }}
@@ -112,71 +139,92 @@ def build_qss(theme: str) -> str:
 
     QPushButton {{
         background: {t['s2']}; color: {t['text']};
-        border: 1px solid {t['border_strong']}; border-radius: 7px; padding: 5px 12px;
+        border: 1px solid {t['border_strong']}; border-radius: 4px; padding: 4px 12px;
     }}
     QPushButton:hover {{ background: {t['s1']}; border-color: {t['accent']}; }}
     QPushButton:pressed {{ background: {t['accent_bg']}; }}
     QPushButton:disabled {{ color: {t['muted']}; border-color: {t['border']}; }}
-    QPushButton#primary {{ background: {t['accent']}; color: {t['on_accent']}; border: none; font-weight: 500; }}
+    QPushButton#choice:checked {{ background: {t['accent_bg']}; color: {t['accent_fg']};
+        border: 1px solid {t['accent']}; }}
+    QPushButton#primary {{ background: {t['accent']}; color: {t['on_accent']}; border: none;
+        font-weight: bold; padding: 6px 16px; }}
     QPushButton#primary:hover {{ background: {t['accent_fg']}; }}
     QPushButton#primary:disabled {{ background: {t['border']}; color: {t['muted']}; }}
+    QProgressBar {{ background: {t['s2']}; color: {t['text']}; text-align: center;
+        border: 1px solid {t['border_strong']}; border-radius: 3px; }}
+    QProgressBar::chunk {{ background: {t['accent_bg']}; }}
 
     /* Oddělovače: seznam vs. tlačítka „+ Přidat" */
-    QFrame#panelSep {{ background: {t['border_strong']}; border: none; }}
+    QFrame#panelSep {{ background: {t['border']}; border: none; }}
 
-    QTabWidget::pane {{ border: 1px solid {t['border']}; border-radius: 8px; top: -1px; }}
+    /* Karty: ploché, otevřenou značí čára pod názvem */
+    QTabWidget::pane {{ border: none; border-top: 1px solid {t['border']}; }}
+    QTabBar {{ qproperty-drawBase: 0; }}
     QTabBar::tab {{ background: transparent; color: {t['text2']}; padding: 6px 12px;
-        margin-right: 2px; border: 1px solid transparent;
-        border-top-left-radius: 6px; border-top-right-radius: 6px; }}
-    QTabBar::tab:selected {{ color: {t['accent_fg']}; border-color: {t['border']};
-        border-bottom-color: {t['s0']}; background: {t['s0']}; }}
-    QTabBar::tab:hover:!selected {{ color: {t['text']}; }}
+        border: none; border-bottom: 2px solid transparent; }}
+    QTabBar::tab:selected {{ color: {t['accent_fg']}; border-bottom-color: {t['accent']}; }}
+    QTabBar::tab:hover:!selected {{ color: {t['text']}; border-bottom-color: {t['border_strong']}; }}
 
     QTableWidget, QTableView, QTreeView, QListWidget {{
-        background: {t['s2']}; alternate-background-color: {t['s1']};
-        border: 1px solid {t['border']}; border-radius: 6px; gridline-color: {t['border']};
+        background: {t['s0']}; alternate-background-color: {t['s0']};
+        border: 1px solid {t['border']}; gridline-color: {t['border']};
         selection-background-color: {t['accent_bg']}; selection-color: {t['accent_fg']}; }}
     QHeaderView::section {{ background: {t['s1']}; color: {t['text2']}; padding: 4px 8px;
         border: none; border-bottom: 1px solid {t['border']}; }}
     QTableCornerButton::section {{ background: {t['s1']}; border: none; }}
 
-    QMenuBar {{ background: {t['s1']}; }}
+    QMenuBar {{ background: {t['shell']}; border-bottom: 1px solid {t['border']}; }}
     QMenuBar::item {{ background: transparent; padding: 5px 10px; }}
     QMenuBar::item:selected {{ background: {t['accent_bg']}; color: {t['accent_fg']}; }}
     QMenu {{ background: {t['s2']}; color: {t['text']}; border: 1px solid {t['border']}; }}
     QMenu::item {{ padding: 5px 22px; }}
     QMenu::item:selected {{ background: {t['accent_bg']}; color: {t['accent_fg']}; }}
+    QMenu::item:disabled {{ color: {t['muted']}; }}
     QMenu::separator {{ height: 1px; background: {t['border']}; margin: 4px 8px; }}
-    QStatusBar {{ background: {t['s1']}; color: {t['text2']}; }}
+    QStatusBar, QStatusBar QLabel {{ background: {t['shell']}; color: {t['text2']}; }}
 
-    QGroupBox {{ border: 1px solid {t['border']}; border-radius: 8px; margin-top: 8px; }}
-    QGroupBox::title {{ subcontrol-origin: margin; left: 10px; padding: 0 4px; color: {t['text2']}; }}
+    QGroupBox {{ border: none; border-top: 1px solid {t['border']}; margin-top: 10px;
+        padding-top: 6px; }}
+    QGroupBox::title {{ subcontrol-origin: margin; left: 0px; padding: 0 6px 0 0;
+        color: {t['text']}; font-weight: 600; }}
 
-    /* Sbalitelné sekce levého panelu (šedý pruh hlavičky) */
-    QToolButton#collapsibleHeader {{ background: {t['header_bg']};
-        border: 1px solid {t['border']}; border-radius: 3px; font-weight: bold;
-        text-align: left; padding: 4px 6px; margin-top: 3px; }}
-    QToolButton#collapsibleHeader:hover {{ background: {t['header_bg_open']}; }}
-    QToolButton#collapsibleHeader:checked {{ background: {t['header_bg_open']};
-        border-color: {t['border_strong']}; }}
+    /* Sbalitelné sekce levého panelu */
+    QToolButton#collapsibleHeader {{ background: {t['s1']}; border: none;
+        border-top: 1px solid {t['border']}; font-weight: 600;
+        text-align: left; padding: 5px 6px; margin-top: 3px; }}
+    QToolButton#collapsibleHeader:hover {{ background: {t['accent_bg']}; }}
 
     QScrollArea {{ border: none; background: {t['s0']}; }}
     QSplitter::handle {{ background: {t['border']}; }}
     QScrollBar:vertical {{ background: transparent; width: 12px; margin: 0; }}
-    QScrollBar::handle:vertical {{ background: {t['border_strong']}; border-radius: 6px; min-height: 24px; }}
-    QScrollBar::handle:vertical:hover {{ background: {t['muted']}; }}
+    QScrollBar::handle:vertical {{ background: {t['border_strong']}; border-radius: 4px; min-height: 24px; }}
+    QScrollBar::handle:vertical:hover, QScrollBar::handle:horizontal:hover {{ background: {t['muted']}; }}
     QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
     QScrollBar:horizontal {{ background: transparent; height: 12px; margin: 0; }}
-    QScrollBar::handle:horizontal {{ background: {t['border_strong']}; border-radius: 6px; min-width: 24px; }}
+    QScrollBar::handle:horizontal {{ background: {t['border_strong']}; border-radius: 4px; min-width: 24px; }}
     QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {{ width: 0; }}
+    QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
+
     QCheckBox, QRadioButton {{ background: transparent; spacing: 6px; }}
+    QCheckBox:disabled, QRadioButton:disabled {{ color: {t['muted']}; }}
+    QCheckBox::indicator, QRadioButton::indicator {{ width: 13px; height: 13px;
+        border: 1px solid {t['muted']}; border-radius: 3px; background: {t['s2']}; }}
+    QCheckBox::indicator:hover, QRadioButton::indicator:hover {{ border-color: {t['accent']}; }}
+    QCheckBox::indicator:checked {{ background: {t['accent']}; border-color: {t['accent']}; {check} }}
+    QRadioButton::indicator {{ border-radius: 7px; }}
+    QRadioButton::indicator:checked {{ background: {t['accent']}; border-color: {t['accent']}; }}
+    QCheckBox::indicator:disabled, QRadioButton::indicator:disabled {{
+        border-color: {t['border']}; background: {t['s1']}; }}
+    QCheckBox::indicator:checked:disabled, QRadioButton::indicator:checked:disabled {{
+        background: {t['muted']}; }}
+
+    QFrame#supportRow {{ border: 1px solid {t['border_strong']}; border-radius: 3px; }}
 
     /* Levá ikonová lišta karet: vycentrovaná tlačítka + skupinové oddělovače */
     QFrame#card_rail {{ background: {t['s1']}; border: none;
         border-right: 1px solid {t['border']}; }}
     QScrollArea#card_rail_scroll {{ background: {t['s1']}; border: none; }}
-    QToolButton#railBtn {{ background: transparent; border: none; border-radius: 8px;
-        padding: 0; }}
+    QToolButton#railBtn {{ background: transparent; border: none; padding: 0; }}
     QToolButton#railBtn:hover {{ background: {t['s2']}; }}
     QToolButton#railBtn:checked {{ background: {t['accent_bg']}; }}
     QFrame#railSep {{ background: {t['border_strong']}; border: none; }}

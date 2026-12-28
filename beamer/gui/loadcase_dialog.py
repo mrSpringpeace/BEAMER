@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..i18n import tr
-from ..settings import fmt
+from ..settings import fmt, shown
 from ..model import LoadCase, LoadCombination, new_id, migrate_combinations_to_loads
 from .spin import NoWheelDoubleSpinBox
 
@@ -70,7 +70,7 @@ class LoadCaseBuilderDialog(QDialog):
         ev.setContentsMargins(0, 0, 0, 0)
         self._env_status_lbl = QLabel("")
         self._env_status_lbl.setWordWrap(True)
-        self._env_status_lbl.setStyleSheet("background:#fff3d6; padding:4px; font-size:11px;")
+        self._env_status_lbl.setObjectName("notice")
         self._env_status_lbl.setVisible(False)
         ev.addWidget(self._env_status_lbl)
         self.env_canvas = EnvelopeCanvas()
@@ -294,15 +294,19 @@ class LoadCaseBuilderDialog(QDialog):
         self.table.setColumnCount(len(col_order))
         self.table.setHorizontalHeaderLabels(col_order)
         self.table.setRowCount(len(rows))
+        from ..settings import SETTINGS
+        from .theme import tokens
+        colors = tokens(SETTINGS.theme)
         for i, d in enumerate(rows):
             is_env = bool(d.get("_envelope"))
             for j, col in enumerate(col_order):
                 v = d.get(col, "")
-                txt = v if isinstance(v, str) else fmt(v)
+                txt = v if isinstance(v, str) else shown(v)
                 it = QTableWidgetItem(txt)
                 if is_env:                     # zvýrazni řádek obálky
                     f = QFont(); f.setBold(True); it.setFont(f)
-                    it.setBackground(QColor("#fff3d6"))
+                    it.setBackground(QColor(colors["attn_bg"]))
+                    it.setForeground(QColor(colors["attn_fg"]))
                 self.table.setItem(i, j, it)
         self.table.resizeColumnsToContents()
         self._col_order = col_order
@@ -313,7 +317,7 @@ class LoadCaseBuilderDialog(QDialog):
             cells = []
             for col in self._col_order:
                 v = d.get(col, "")
-                cells.append(v if isinstance(v, str) else fmt(v))
+                cells.append(v if isinstance(v, str) else shown(v))
             lines.append("\t".join(cells))
         return "\n".join(lines)
 

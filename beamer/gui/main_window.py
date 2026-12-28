@@ -13,11 +13,14 @@ from PySide6.QtWidgets import (
 from ..defaults import create_default_state, create_empty_state
 from .. import project_io
 from ..i18n import tr
-from ..settings import SETTINGS
-from .widgets import InputPanel, ResultsPanel, ReportPanel
+from ..result_text import CRITICAL, pick_x, resolve_place, snap_points
+from ..settings import SETTINGS, local
+from .result_panels import OverviewPanel, SectionPanel, scrollable
+from .spin import NoWheelDoubleSpinBox
+from .widgets import InputPanel, ReportPanel
 from .flow_layout import FlowLayout
-from .plots import (BeamDiagramCanvas, SchemaCanvas, SectionCanvas, StressCanvas,
-                    MarginCanvas, StressAlongCanvas, BucklingCanvas)
+from .plots import (BeamDiagramCanvas, SchemaCanvas, MarginCanvas,
+                    StressAlongCanvas, BucklingCanvas)
 from .worker import ComputeWorker
 from .spin import NoWheelComboBox
 
@@ -47,11 +50,13 @@ class MainWindow(QMainWindow):
         self.result = None
         self.reserves = []
         self._parts_crit = []
+        self._place_key = CRITICAL    # zvolené místo, viz result_text.resolve_place
         self._worker = None
         self._recompute_after_worker = False
         self._dirty = True            # výsledky je třeba přepočítat
         self._input_revision = 0      # mění se při každé změně výpočetních vstupů
         self._modified = False        # dokument má neuložené změny (ochrana práce)
+        self._shown_comma = SETTINGS.decimal_comma    # oddělovač, se kterým jsou pole vypsaná
         self._lc_dialog = None        # Load Case Builder (nemodální, persistentní)
         self._sec_sig = None
 
@@ -82,14 +87,11 @@ class MainWindow(QMainWindow):
         # zalamovací řádek: při velkém měřítku Windows se nevejde na šířku
         bar = FlowLayout(h_spacing=8, v_spacing=4)
         self.compute_btn = QPushButton(tr("▶  Spočítat  (F5)"))
-        self.compute_btn.setStyleSheet(
-            "QPushButton{background:#1565c0;color:white;font-weight:bold;"
-            "padding:6px 16px;border-radius:4px;}"
-            "QPushButton:disabled{background:#9bb6d6;}")
+        self.compute_btn.setObjectName("primary")
         self.compute_btn.clicked.connect(self.compute)
         bar.addWidget(self.compute_btn)
         self.dirty_lbl = QLabel("")
-        self.dirty_lbl.setStyleSheet("color:#c62828; font-weight:bold;")
+        self.dirty_lbl.setObjectName("dirty")
         bar.addWidget(self.dirty_lbl)
         self.vvu_combined_cb = QCheckBox(tr("VVÚ v jednom grafu"))
         self.vvu_combined_cb.setChecked(SETTINGS.vvu_combined)
@@ -207,6 +209,8 @@ class MainWindow(QMainWindow):
         center.setStretchFactor(0, 1)
         center.setStretchFactor(1, 2)
         center.setSizes([220, 600])
+        self._center_split = center
+        self.schema_canvas.height_wanted.connect(self._grow_schema)
         vvu_l.addWidget(center)
         self.center_tabs.addTab(vvu_tab, tr("VVÚ"))
 
@@ -245,51 +249,26 @@ class MainWindow(QMainWindow):
         self._buck_stale = True
         self.center_tabs.currentChanged.connect(self._on_center_tab_changed)
 
-        # karta Průřez a napjatost (přesunuta z pravého panelu – víc prostoru)
-        stress_tab = QWidget()
-        sv = QVBoxLayout(stress_tab)
-        psel = QHBoxLayout()
-        psel.addWidget(QLabel(tr("Úsek:")))
-        self.part_sel = NoWheelComboBox()
-        self.part_sel.currentIndexChanged.connect(self._on_part_selected)
-        psel.addWidget(self.part_sel, 1)
-        self.sec_combo_lbl = QLabel("")           # indikátor kombinace i na kartě Průřez
-        self.sec_combo_lbl.setStyleSheet("font-weight:bold;")
-        psel.addWidget(self.sec_combo_lbl)
-        sv.addLayout(psel)
-        top = QHBoxLayout()
-        self.section_canvas = SectionCanvas()
-        top.addWidget(self.section_canvas, 2)
-        self.results_panel = ResultsPanel()
-        top.addWidget(self.results_panel, 3)
-        sv.addLayout(top, 3)
-        self.stress_canvas = StressCanvas()
-        sv.addWidget(self.stress_canvas, 2)
-        self.center_tabs.addTab(stress_tab, tr("Průřez a napjatost"))
+        # karta Průřez a napjatost
+        self.section_panel = SectionPanel()
+        self.section_panel.place_selected.connect(self._select_place)
+        self.section_panel.picker.picked.connect(self._pick_x)
+        self._section_tab = scrollable(self.section_panel)
+        self.center_tabs.addTab(self._section_tab, tr("Průřez a napjatost"))
         splitter.addWidget(self.center_tabs)
 
         # ── PRAVÝ panel: karty Výsledky / Posouzení / Report ──
         self.right_tabs = QTabWidget()
         self.right_tabs.setMinimumWidth(180)
 
-        from PySide6.QtWidgets import QTextEdit
-        results_tab = QWidget()
-        rtv = QVBoxLayout(results_tab)
-        rtv.setContentsMargins(0, 0, 0, 0)
-        fbar = QHBoxLayout()
-        fbar.addWidget(QLabel(tr("Velikost písma:")))
-        b_minus = QPushButton("A−"); b_minus.setFixedWidth(48)
-        b_plus = QPushButton("A+"); b_plus.setFixedWidth(48)
-        b_minus.clicked.connect(lambda: self._results_font(-1))
-        b_plus.clicked.connect(lambda: self._results_font(+1))
-        fbar.addWidget(b_minus); fbar.addWidget(b_plus); fbar.addStretch(1)
-        rtv.addLayout(fbar)
+        self.overview_panel = OverviewPanel()
+        self.overview_panel.picker.picked.connect(self._pick_x)
+        self.overview_panel.font_step.connect(self._results_font)
+        self.overview_panel.go_to_section.connect(
+            lambda: self.center_tabs.setCurrentWidget(self._section_tab))
         self._results_font_pt = 11
-        self.results_text = QTextEdit()
-        self.results_text.setReadOnly(True)
         self._apply_results_font()
-        rtv.addWidget(self.results_text, 1)
-        self.right_tabs.addTab(results_tab, tr("Výsledky"))
+        self.right_tabs.addTab(scrollable(self.overview_panel), tr("Výsledky"))
 
         margin_tab = QWidget()
         mv = QVBoxLayout(margin_tab)
@@ -299,6 +278,11 @@ class MainWindow(QMainWindow):
 
         self.report_panel = ReportPanel()
         self.right_tabs.addTab(self.report_panel, tr("Report"))
+
+        self._place_canvases = (self.schema_canvas, self.beam_canvas, self.stress_along_canvas,
+                                self.margin_canvas, self.buckling_canvas, self.section_panel.strip)
+        for canvas in self._place_canvases:
+            canvas.clicked.connect(self._on_chart_click)
 
         splitter.addWidget(self.right_tabs)
         splitter.setSizes([320, 720, 460])
@@ -463,6 +447,7 @@ class MainWindow(QMainWindow):
 
     def _on_display_settings(self):
         # formát čísel / sloučené VVÚ → překreslit bez přepočtu
+        self.input_panel.recolor_icons()
         self.beam_canvas.combined = SETTINGS.vvu_combined
         self.beam_canvas.show_deform = SETTINGS.vvu_show_deform
         for cb, val in ((self.vvu_combined_cb, SETTINGS.vvu_combined),
@@ -471,6 +456,13 @@ class MainWindow(QMainWindow):
                 cb.blockSignals(True)
                 cb.setChecked(val)
                 cb.blockSignals(False)
+        if SETTINGS.decimal_comma != self._shown_comma:
+            self._shown_comma = SETTINGS.decimal_comma
+            self.input_panel.reload_from_state()
+            for field in self.findChildren(NoWheelDoubleSpinBox):
+                field.refresh_text()
+            if self._lc_dialog is not None:
+                self._lc_dialog.set_state(self.state)
         self._sec_sig = None
         self._live_update_section()
         self._refresh_views()
@@ -532,9 +524,8 @@ class MainWindow(QMainWindow):
             txt, tip = "", ""
         self.combo_lbl.setText(txt)
         self.combo_lbl.setToolTip(tip)
-        if hasattr(self, "sec_combo_lbl"):     # stejný indikátor i na kartě Průřez
-            self.sec_combo_lbl.setText(txt)
-            self.sec_combo_lbl.setToolTip(tip)
+        self.section_panel.combo_lbl.setText(txt)     # stejný indikátor i na kartě Průřez
+        self.section_panel.combo_lbl.setToolTip(tip)
 
     def _on_rf_basis(self, _):
         """Změna řídicí báze RF (min / Re / Rm) – jen přepočet posouzení
@@ -572,8 +563,8 @@ class MainWindow(QMainWindow):
             self._refresh_views()
 
     def _apply_results_font(self):
-        self.results_text.setStyleSheet(
-            f"font-family:'Consolas',monospace; font-size:{self._results_font_pt}px;")
+        for panel in (self.overview_panel, self.section_panel):
+            panel.text.set_font_size(self._results_font_pt)
 
     def _results_font(self, delta):
         self._results_font_pt = max(7, min(28, self._results_font_pt + delta))
@@ -587,7 +578,11 @@ class MainWindow(QMainWindow):
         self.vvu_combined_cb.setText(tr("VVÚ v jednom grafu"))
         self.vvu_deform_cb.setText(tr("Zobrazit průhyb a pootočení"))
         self.center_tabs.setTabText(0, tr("VVÚ"))
-        self.center_tabs.setTabText(1, tr("Průřez a napjatost"))
+        self.center_tabs.setTabText(1, tr("Napětí podél nosníku"))
+        self.center_tabs.setTabText(2, tr("Vzpěr"))
+        self.center_tabs.setTabText(3, tr("Průřez a napjatost"))
+        self.overview_panel.retranslate()
+        self.section_panel.retranslate()
         self.right_tabs.setTabText(0, tr("Výsledky"))
         self.right_tabs.setTabText(1, tr("Posouzení (RF)"))
         self.right_tabs.setTabText(2, tr("Report"))
@@ -607,7 +602,7 @@ class MainWindow(QMainWindow):
         if not was_mod:
             self._update_title()      # tečka neuložených změn v titulku
         self.dirty_lbl.setText("● " + tr("změněno – stiskněte Spočítat"))
-        self.results_panel.clear_analysis()
+        self._invalidate_results()
         try:
             self._plot_schema()                   # živý náhled zadání (bez reakcí)
         except Exception:
@@ -632,10 +627,10 @@ class MainWindow(QMainWindow):
             if self.state.section_segments:
                 x = self.state.length/2
                 seg = segment_at(self.state, x)
-                return build_section(def_for_segment(self.state, seg, x), fem=False), True
-            return build_section(self.state.cross_section, fem=False), False
+                return build_section(def_for_segment(self.state, seg, x), fem=False)
+            return build_section(self.state.cross_section, fem=False)
         except Exception:
-            return None, False
+            return None
 
     def _section_signature(self):
         import json
@@ -663,15 +658,15 @@ class MainWindow(QMainWindow):
 
     def _live_update_section(self):
         """Aktualizuje náhled průřezu + charakteristiky, jen pokud se průřez
-        skutečně změnil (vyhne se zbytečnému FEM přepočtu při editaci podpor)."""
+        skutečně změnil (vyhne se zbytečnému FEM přepočtu při editaci podpor).
+        Po výpočtu patří karta Průřez zvolenému místu, náhled ji nepřepíše."""
+        if self.result is not None:
+            return
         sig = self._section_signature()
         if sig == self._sec_sig:
             return
         self._sec_sig = sig
-        sec, variable = self._live_section()
-        title = f"— {tr('Průřez (uprostřed)')} —" if variable else tr("— Průřez —")
-        self.section_canvas.plot(sec)
-        self.results_panel.set_section(sec, title)
+        self.section_panel.show_preview(self._live_section())
 
     def compute(self):
         if self._worker is not None and self._worker.isRunning():
@@ -730,6 +725,7 @@ class MainWindow(QMainWindow):
         SETTINGS.schema_axo = self.schema_axo_cb.isChecked()
         SETTINGS.save()
         self._plot_schema(None if getattr(self, "_dirty", True) else self.result)
+        self._sync_place_line()
 
     def _on_center_tab_changed(self, idx):
         # přepnutí na kartu Vzpěr → dopočítej, pokud je zneplatněný a je výsledek
@@ -753,9 +749,9 @@ class MainWindow(QMainWindow):
             self.buck_lbl.setText(tr("Bez tlakové osové síly – vzpěr se neřeší."))
         else:
             self.buck_lbl.setText(
-                f"λ_cr = {be.lam_cr:.3g}  (RF_vzpěr)    "
-                f"P_cr = {be.P_cr:.0f} N    μ_eff = {be.mu_eff:.3g}    "
-                f"N_ref = {be.N_ref:.0f} N")
+                local(f"λ_cr = {be.lam_cr:.3g}  (RF_vzpěr)    "
+                      f"P_cr = {be.P_cr:.0f} N    μ_eff = {be.mu_eff:.3g}    "
+                      f"N_ref = {be.N_ref:.0f} N"))
         self.buckling_canvas.plot(self.state, be)
 
     def _refresh_views(self):
@@ -764,29 +760,32 @@ class MainWindow(QMainWindow):
         self.beam_canvas.plot(self.state, self.result)
         # kritický řez/napětí na každém úseku → přepínač úseku
         from ..analysis import critical_per_part
+        stable = bool(self.result and self.result.is_stable and self.result.points)
         self._parts_crit = (critical_per_part(self.state, self.reserves)
-                            if self.reserves else [])
-        self._refresh_part_selector()
-        self._render_selected_part()
+                            if stable else [])
+        self._show_place()
+        if stable:
+            self.section_panel.strip.plot(self.reserves, self._parts_crit)
         self.margin_canvas.plot(self.reserves)
         self.stress_along_canvas.plot(self.reserves)
-        self.results_panel.set_analysis(self.result, self.state, self.reserves)
         self.report_panel.set_context(self.result, self.state, self.reserves)
         self._refresh_results_text()
         # vzpěr je drahý → nepřepočítávat automaticky; jen zneplatnit (přepočte se
         # tlačítkem nebo při přepnutí na kartu Vzpěr)
-        self._buck_stale = True
+        self._reset_buckling()
         if self.center_tabs.currentIndex() == getattr(self, "_buck_tab_index", -1):
             self.compute_buckling()
-        else:
-            self.buck_lbl.setText(tr("Vzpěr fáze 2 – stiskni „Spočítat vzpěr“."))
-            self.buckling_canvas.plot(self.state, None)
         if self.result and not self.result.is_stable:
             self.statusBar().showMessage("⚠ " + self.result.error_message)
         elif self._inactive_loads_warning():
             self.statusBar().showMessage("⚠ " + self._inactive_loads_warning())
         else:
             self.statusBar().showMessage(tr("Přepočítáno."))
+
+    def _reset_buckling(self):
+        self._buck_stale = True
+        self.buck_lbl.setText(tr("Vzpěr fáze 2 – stiskni „Spočítat vzpěr“."))
+        self.buckling_canvas.plot(self.state, None)
 
     def _inactive_loads_warning(self):
         """Hlídač „spočítal jsem nulu“: model má zatížení, ale zobrazená
@@ -805,16 +804,17 @@ class MainWindow(QMainWindow):
                   "– otevři ⊞ Load Cases a nastav faktory.") % name
 
     def _refresh_results_text(self):
-        """Přegeneruje textový protokol (karta Výsledky) z aktuálního výsledku.
+        """Přegeneruje celý protokol (karta Výsledky) z aktuálního výsledku.
         Volá se po výpočtu i při změně kontrolních bodů (bez přepočtu)."""
         try:
-            from ..report import build_report
+            from ..report import build_report, names_in
             header = ""
             name = self._active_combo_name()
             if name:
                 header = tr("Zobrazená kombinace: ") + name + "\n" + ("─" * 40) + "\n"
-            self.results_text.setPlainText(
-                header + build_report(self.state, self.result, self.reserves))
+            self.overview_panel.set_protocol(
+                local(header + build_report(self.state, self.result, self.reserves),
+                      names_in(self.state)))
         except Exception:
             pass
 
@@ -827,87 +827,80 @@ class MainWindow(QMainWindow):
         except Exception:
             pass
         self._refresh_results_text()
-        self._refresh_part_selector()   # nové kontrolní body i v selektoru karty Průřez
+        self._show_place()              # nové kontrolní body i ve výběru místa
 
-    def _refresh_part_selector(self):
-        self.part_sel.blockSignals(True)
-        cur_data = self.part_sel.currentData()
-        self.part_sel.clear()
-        # úseky (kritický řez)
-        for cp in self._parts_crit:
-            rf = cp["crit"].RF if cp.get("crit") else float("nan")
-            self.part_sel.addItem(
-                f"{tr('Úsek')} {cp['idx']+1}  ({cp['x1']:.0f}–{cp['x2']:.0f}) · "
-                f"{cp['material']} · RF={rf:.2f}", ("seg", cp["idx"]))
-        # kontrolní body (jsou-li definované); na rozhraní úseků dvě položky
-        cps = getattr(self.state, "control_points", None) or []
-        from ..sections_along import segments_at, normalized_segments
-        all_segs = normalized_segments(self.state)
-        for orig_idx, cpt in sorted(enumerate(cps), key=lambda t: t[1].x):
-            nm = (cpt.name.strip() if getattr(cpt, "name", "") else "") or f"K{orig_idx+1}"
-            segs = segments_at(self.state, float(cpt.x))
-            if len(segs) == 2:
-                ordered = sorted(segs, key=lambda s: s.x1)
-                for side, sg in zip((tr("vlevo"), tr("vpravo")), ordered):
-                    si = all_segs.index(sg)
-                    self.part_sel.addItem(
-                        f"{tr('Kontrolní bod')}: {nm} (x={cpt.x:.0f}, {tr('úsek')} {si+1} – {side})",
-                        ("cp", float(cpt.x), si))
-            else:
-                si = all_segs.index(segs[0]) if segs[0] in all_segs else None
-                self.part_sel.addItem(
-                    f"{tr('Kontrolní bod')}: {nm} (x={cpt.x:.0f})", ("cp", float(cpt.x), si))
-        # obnov výběr
-        if cur_data is not None:
-            i = self.part_sel.findData(cur_data)
-            if i >= 0:
-                self.part_sel.setCurrentIndex(i)
-        self.part_sel.blockSignals(False)
+    # ── zvolené místo na nosníku (společné pro karty Výsledky a Průřez) ──
+    def _select_place(self, key):
+        self._place_key = key
+        self._show_place()
 
-    def _on_part_selected(self, _):
-        self._render_selected_part()
+    def _grow_schema(self, wanted):
+        """Zvětší schéma, aby se vešly popisky; nejvýš na polovinu výšky karty."""
+        sizes = self._center_split.sizes()
+        height = min(wanted, sum(sizes) // 2)
+        if sizes[0] < height:
+            self._center_split.setSizes([height, sum(sizes) - height])
 
-    def _render_selected_part(self):
-        sec = self.result.section if self.result else None
-        resolver = getattr(self.result, "resolver", None) if self.result else None
-        data = self.part_sel.currentData()
-        if (self.result and self.result.is_stable and self.result.points
-                and resolver is not None and data is not None):
-            from ..analysis import assess_reserve_station, values_at_x_multi
-            crit = None
-            seg_i = None
-            if data[0] == "cp":
-                xq = float(data[1])
-                seg_i = data[2] if len(data) > 2 else None
-                title = f"— {tr('Kontrolní bod')} x={xq:.0f} —"
-                if seg_i is not None:
-                    title = (f"— {tr('Kontrolní bod')} x={xq:.0f} · "
-                             f"{tr('Úsek')} {seg_i+1} —")
-            else:
-                cp = self._parts_crit[min(data[1], len(self._parts_crit)-1)] if self._parts_crit else None
-                crit = cp.get("crit") if cp else None
-                xq = crit.x if crit else (cp["x1"]+cp["x2"])/2 if cp else self.state.length/2
-                title = (f"— {tr('Úsek')} {cp['idx']+1} · {tr('kritický řez')} x={xq:.0f} —"
-                         if cp else "")
-            # Tabulka i průběhy napětí berou VVÚ, průřez a RF z jednoho posouzení
-            # (stejného jako graf RF, resp. karta Report a protokol).
-            if crit is not None:
-                d = assess_reserve_station(self.result, self.state, crit)
-            else:
-                sides = values_at_x_multi(self.result, self.state, xq)
-                d = next((v for v in sides if v["seg_index"] == seg_i), sides[0])
-            self.section_canvas.plot(d["section"])
-            self.stress_canvas.plot(
-                d["section"], d["N"], d["V"], d["M"], d["Mk"],
-                Vy=d["V_y"], Mz=d["M_z"], B=d["B"], T_sv=d["T_sv"], T_w=d["T_w"],
-                warping=(getattr(self.state, "torsion_theory",
-                                 "saint-venant") == "vlasov"),
-                tau_exact=(getattr(self.state, "tau_mode", "conservative") == "exact"),
-            )
-            self.results_panel.set_section(d["section"], title, d)
+    def _on_chart_click(self, x, tolerance):
+        points = snap_points(self.state, self.result, self.reserves)
+        self._pick_x(pick_x(x, tolerance, points, float(self.result.points[-1].x)), None)
+
+    def _sync_place_line(self):
+        """Čára zvoleného místa ve všech grafech; bez výsledku žádná."""
+        place = self.section_panel.current_place()
+        for canvas in self._place_canvases:
+            canvas.set_place(None if place is None else place.x)
+        if self.schema_axo_cb.isChecked():      # v prostorovém pohledu x není vodorovná osa
+            self.schema_canvas.set_place(None)
+
+    def _pick_x(self, x, side):
+        self._select_place(("x", x, side))
+
+    def _show_place(self):
+        """Ukáže zvolené místo na obou kartách. Bez výsledku zůstane na kartě
+        Průřez náhled ze zadání (kreslí ho _live_update_section)."""
+        place = resolve_place(self._place_key, self.state, self.result,
+                              self.reserves, self._parts_crit)
+        if place is not None:
+            self._place_key = place.key
+        header = []
+        if self.result is not None:
+            name = self._active_combo_name()
+            if name:
+                header.append([tr("Kombinace"), name])
+            warning = self._inactive_loads_warning()
+            if warning:
+                header.append(["⚠ " + warning])
+            if header:
+                header.append([])
+        self.overview_panel.show_results(self.state, self.result, self.reserves,
+                                         self._parts_crit, place, header)
+        if place is not None:
+            self.section_panel.show_place(self.state, place, self._parts_crit,
+                                          float(self.state.length))
+        elif self.result is not None:
+            self.section_panel.show_unavailable(
+                self._live_section(), "⚠ " + tr(self.result.error_message))
         else:
-            self.section_canvas.plot(sec)
-            self.stress_canvas.plot(sec, 0, 0, 0, 0)
+            self.section_panel.forget_place()
+        self._sync_place_line()
+
+    def _invalidate_results(self):
+        """Vstupy se změnily: spočtené hodnoty zmizí všude najednou, takže je
+        nevrátí ani přepínače zobrazení."""
+        if self.result is None:
+            return
+        self.result = None
+        self.reserves = []
+        self._parts_crit = []
+        self.beam_canvas.plot(self.state, None)
+        self.margin_canvas.plot([])
+        self.stress_along_canvas.plot([])
+        self.report_panel.set_context(None, self.state, [])
+        self._reset_buckling()
+        self._show_place()
+        self._sec_sig = None
+        self._live_update_section()
 
     # ── ochrana neuložené práce ──
     def _confirm_discard(self) -> bool:
@@ -971,7 +964,7 @@ class MainWindow(QMainWindow):
         self._dirty = True
         self.result = None
         self.reserves = []
-        self.results_panel.clear_analysis()
+        self._place_key = CRITICAL
         self.state = state
         self.input_panel.state = self.state
         self.input_panel.reload_from_state()
@@ -1087,11 +1080,11 @@ class MainWindow(QMainWindow):
         if not path:
             return
         self._remember(path)
-        from ..report import build_report
+        from ..report import build_report, names_in
         try:
             with open(path, "w", encoding="utf-8") as f:
-                f.write(build_report(self.state, self.result, self.reserves,
-                                     include_envelope=True))
+                f.write(local(build_report(self.state, self.result, self.reserves,
+                                           include_envelope=True), names_in(self.state)))
             self.statusBar().showMessage(tr("Protokol uložen: ") + path)
         except Exception as e:
             QMessageBox.critical(self, tr("Chyba"), tr("Nelze exportovat: ") + str(e))

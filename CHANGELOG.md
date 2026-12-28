@@ -2,6 +2,41 @@
 
 Version format: **X.XX**
 
+## 1.46
+
+- **Results tab** opens with an overview: reactions, extremes of internal
+  forces, values at a chosen x (both sides of a force jump) and the governing
+  RF of the beam, including the buckling RF of compressed beams. The previous
+  text is one click away under "Full report" and is unchanged.
+- **Section tab** opens on the critical section of the whole beam (previously
+  the first segment) and shows the RF, section loads and stresses first. Any x
+  can be chosen; section properties are shown on request.
+- Both tabs are plain tab-separated text: select with the mouse or press "Copy
+  all" and paste into Excel.
+- **Click the beam drawing or any chart along the beam** to see the values at
+  that point on both tabs. The click snaps to supports, loads, segment
+  boundaries and extremes; at a force jump the worse side is chosen. A dashed
+  line marks the point in all charts (not in exported pictures). The
+  axonometric view is not clickable.
+- The Section tab shows the RF along the beam above the section.
+- **Decimal point or comma** can be chosen in Settings (point by default). It
+  applies to fields, results, charts, copied text, saved reports and pictures;
+  CSV always uses a point. Either can be typed into fields.
+- **Units moved out of the input fields** to their labels. All cards of the left
+  panel now fit its default width; supports have one field per line.
+- **Beam drawing:** one label per load and support, arranged in rows that do not
+  overlap. When there is little room, labels shrink to codes (F1, q2), which
+  the load list on the left shows too.
+- **Maxima and minima moved from the curves to a legend** above or below each
+  chart; the curves only carry small markers.
+- **New look** in three themes: grey (new default), light and dark. A light or
+  dark theme chosen earlier is kept; "System" is still in Settings but has to
+  be chosen again once. Unticked checkboxes are clearly visible.
+- Changing an input clears all computed results at once, not just two tables.
+- Fixed: up to 0.5 mm to the right of a force jump, the Report tab and control
+  points showed a mix of the values on both sides.
+- Fixed: tab titles were mixed up after changing the language.
+
 ## 1.45
 
 - Projects are saved with the **.beam** extension by default. The content is

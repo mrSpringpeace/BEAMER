@@ -12,7 +12,7 @@ import datetime
 import io
 
 from .i18n import tr
-from .settings import fmt
+from .settings import fmt, local
 
 
 def _tbl(doc, headers):
@@ -37,6 +37,16 @@ def _img(doc, images, key, width_mm=160):
         doc.add_picture(io.BytesIO(images[key]), width=Mm(width_mm))
     except Exception:
         pass
+
+
+def _localize(doc, names):
+    """Desetinná čárka v textu i tabulkách, je-li zvolená v Nastavení."""
+    cells = [c for t in doc.tables for row in t.rows for c in row.cells]
+    for paragraph in [*doc.paragraphs, *(p for c in cells for p in c.paragraphs)]:
+        for run in paragraph.runs:
+            text = local(run.text, names)
+            if text != run.text:        # zápis by jinak smazal vložené obrázky
+                run.text = text
 
 
 def build_docx(state, result, margins, path, images=None, project_name=""):
@@ -91,7 +101,7 @@ def build_docx(state, result, margins, path, images=None, project_name=""):
 
     doc.add_heading(tr("Zatížení"), 2)
     t = _tbl(doc, [tr("typ"), tr("popis")])
-    from .report import _load_desc
+    from .report import _load_desc, names_in
     for ld in state.loads:
         _row(t, [ld.type, _load_desc(ld, state)])
 
@@ -234,5 +244,6 @@ def build_docx(state, result, margins, path, images=None, project_name=""):
             doc.add_paragraph(f"RF_min = {fmt(bcx.rf_min)} ({tr('řídí')} {bcx.crit_label}) — "
                               + tr("R_c + R_b/(1−R_c) ≤ 1; RF = 1/R_int, MS = RF−1."))
 
+    _localize(doc, [*names_in(state), project_name])
     doc.save(path)
     return path

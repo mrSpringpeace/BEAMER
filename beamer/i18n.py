@@ -559,7 +559,7 @@ EN = {
     "Hmotnost": "Mass",
     "Bodové břemeno zadané hmotností (Fz = −m·g)": "Point mass load (Fz = −m·g)",
     "hmotnost m (nebo):": "mass m (or):",
-    "Hmotnost břemene: Fz = −m·g (g = 9,80665 m/s²). Přetížení n zadej faktorem zatěžovacího stavu.":
+    "Hmotnost břemene: Fz = −m·g (g = 9.80665 m/s²). Přetížení n zadej faktorem zatěžovacího stavu.":
         "Mass of the item: Fz = −m·g (g = 9.80665 m/s²). Enter load factor n as the load-case factor.",
     "Hmotnost na metr délky: q = −m'·g (tíha dolů).": "Mass per metre of length: q = −m'·g (weight, downward).",
     "Celková hmotnost rozložená rovnoměrně na x1–x2 (q1 = q2 = −M·g/(x2−x1)). Přetížení n zadej faktorem zatěžovacího stavu.":
@@ -751,6 +751,12 @@ EN = {
     "Načteno": "Loaded",
     "Nelze načíst .rez:\n": "Cannot read .rez:\n",
     "Podle systému": "System",
+    "Šedý": "Grey",
+    "Tečka (1.5)": "Point (1.5)",
+    "Čárka (1,5)": "Comma (1,5)",
+    "Desetinný oddělovač": "Decimal separator",
+    "Platí v programu, v kopírovaném textu i v uložených protokolech a obrázcích. CSV má vždy tečku. Do polí jde napsat obojí.":
+        "Applies to the program, copied text and saved reports and pictures. CSV always uses a point. Either can be typed into fields.",
     "Světlý": "Light",
     "Tmavý": "Dark",
     "Vzhled": "Theme",
@@ -820,7 +826,8 @@ EN = {
     "Skladba: %d profil(ů) z knihovny. Materiál a polohu zadáš v okně skladby.":
         "Assembly: %d profile(s) from the library. Set material and position in the assembly window.",
     "úhel:": "angle:",
-    "tuhost:": "stiffness:",
+    "tuhost k_z:": "stiffness k_z:",
+    "tuhost k_y:": "stiffness k_y:",
     "vazba:": "restraint:",
     "⚠ Posouzení není dostupné": "⚠ Assessment not available",
     "(stiskněte Spočítat)": "(press Calculate)",
@@ -863,6 +870,55 @@ EN = {
     "LC1 – Provozní": "LC1 – Service",
     "Kombi 1": "Combo 1",
     "Spojité zatížení": "Distributed load",
+    # karty Výsledky a Průřez
+    "Teplota": "Thermal",
+    "torze": "torsion",
+    "Klik ukáže hodnoty v tomto místě na kartách Výsledky a Průřez.":
+        "Click to show the values at this point on the Results and Section tabs.",
+    "Nestabilní soustava (mechanismus / nedostatečné podepření).":
+        "Unstable system (mechanism / insufficient supports).",
+    "Nestabilní axiální mód: chybí axiální vazba.":
+        "Unstable axial mode: axial restraint is missing.",
+    "Nestabilní torzní mód: chybí torzní vazba.":
+        "Unstable torsional mode: torsional restraint is missing.",
+    "Nestabilní vodorovný ohybový mód: chybí 3D vazba podpory.":
+        "Unstable lateral bending mode: 3D support restraint is missing.",
+    "Neplatný průřez.": "Invalid cross-section.",
+    "Přehled": "Overview",
+    "Celý protokol": "Full report",
+    "Kopírovat vše": "Copy all",
+    "Průřez v tomto místě →": "Section at this point →",
+    "i charakteristiky průřezu": "include section properties",
+    "⚑ Kritický řez (celý nosník)": "⚑ Critical section (whole beam)",
+    "Zadané místo": "Chosen point",
+    "EXTRÉMY": "EXTREMES",
+    "hodnota": "value",
+    "nulové:": "zero:",
+    "V MÍSTĚ x": "AT x",
+    "CELÝ NOSNÍK": "WHOLE BEAM",
+    "Podpora": "Support",
+    "w (průhyb)": "w (deflection)",
+    "v (vodorovně)": "v (horizontal)",
+    "u (osově)": "u (axial)",
+    "φ (pootočení)": "φ (rotation)",
+    "θ (zkroucení)": "θ (twist)",
+    "RF vzpěr": "RF buckling",
+    "RF tlak + ohyb": "RF beam-column",
+    "Posouzení není dostupné": "Assessment not available",
+    "lokální boulení": "local buckling",
+    "řez vyhovuje": "section passes",
+    "řez nevyhovuje": "section FAILS",
+    "rozhoduje": "governed by",
+    "nejhorší místo nosníku": "worst point of the beam",
+    "ZATÍŽENÍ ŘEZU": "SECTION LOADS",
+    "NAPĚTÍ": "STRESS",
+    "REZERVNÍ FAKTOR": "RESERVE FACTOR",
+    "RF lokální boulení": "RF local buckling",
+    "RF řídicí": "RF governing",
+    "CHARAKTERISTIKY PRŮŘEZU": "SECTION PROPERTIES",
+    "těžiště yT": "centroid yT",
+    "těžiště zT": "centroid zT",
+    "střed smyku z_SC": "shear centre z_SC",
 }
 
 

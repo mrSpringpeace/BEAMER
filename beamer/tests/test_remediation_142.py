@@ -260,7 +260,7 @@ def test_loading_state_invalidates_result_and_queues_recompute_for_running_worke
     window = SimpleNamespace(
         _worker=Worker(), _recompute_after_worker=False, _input_revision=7,
         _dirty=False, result=object(), reserves=[object()],
-        results_panel=SimpleNamespace(clear_analysis=lambda: calls.append("clear")),
+        _place_key=("x", 300.0, None),
         input_panel=panel, rf_basis_cb=Combo(), sigred_cb=Combo(), tau_cb=Combo(),
         _lc_dialog=None, _sec_sig="old", _modified=True, _current_file="old.json",
         _live_update_section=lambda: calls.append("section"),
@@ -276,5 +276,6 @@ def test_loading_state_invalidates_result_and_queues_recompute_for_running_worke
     assert window._dirty is True
     assert window.result is None
     assert window.reserves == []
+    assert window._place_key == ("crit",)
     assert window._recompute_after_worker is True
     assert "compute" not in calls

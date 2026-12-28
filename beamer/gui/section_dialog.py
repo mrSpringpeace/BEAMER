@@ -7,15 +7,15 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
-    QDialog, QVBoxLayout, QHBoxLayout, QFormLayout, QGroupBox,
+    QDialog, QVBoxLayout, QHBoxLayout, QGroupBox,
     QLabel, QDialogButtonBox, QWidget, QPushButton,
     QFileDialog, QMessageBox, QSplitter,
 )
 
 from ..section import build_section
 from ..i18n import tr
-from ..settings import fmt
-from .spin import NoWheelDoubleSpinBox, NoWheelComboBox
+from ..settings import shown
+from .spin import NoWheelDoubleSpinBox, NoWheelComboBox, UnitForm
 from .plots import SectionCanvas
 
 
@@ -64,7 +64,7 @@ class SectionEditorDialog(QDialog):
         self.cb.currentIndexChanged.connect(self._on_type)
         gv.addWidget(self.cb)
         self.form_host = QWidget()
-        self.form = QFormLayout(self.form_host)
+        self.form = UnitForm(self.form_host)
         gv.addWidget(self.form_host)
         left.addWidget(g)
         left.addStretch(1)
@@ -238,11 +238,11 @@ class SectionEditorDialog(QDialog):
             if t == "direct":            # přímé charakteristiky (A [mm²], I [mm⁴])
                 sp.setRange(0.0, 1e12)
                 sp.setDecimals(1)
-                sp.setSuffix(" mm²" if key == "A" else " mm⁴")
+                sp.unit = "mm²" if key == "A" else "mm⁴"
             else:
                 sp.setRange(0.01, 1e5)
                 sp.setDecimals(2)
-                sp.setSuffix(" mm")
+                sp.unit = "mm"
             sp.setValue(val)
             sp.valueChanged.connect(lambda v, k=key: self._on_param(k, v))
             self.form.addRow(tr(label) + ":", sp)
@@ -299,17 +299,17 @@ class SectionEditorDialog(QDialog):
                     if nb > 1 else ""
         self.props.setText(
             comp_line +
-            f"{tr('Těžiště ve vstupní soustavě:')}  yT = {fmt(sec.cx_raw)} mm   "
-            f"zT = {fmt(sec.cz_raw)} mm\n"
-            f"A   = {fmt(sec.A)} mm²\n"
-            f"Iy  = {fmt(sec.Iy)} mm⁴      Iz = {fmt(sec.Iz)} mm⁴\n"
-            f"Iyz = {fmt(sec.Iyz)} mm⁴\n"
-            f"I1  = {fmt(sec.I1)}   I2 = {fmt(sec.I2)}   α={fmt(sec.alpha)}°\n"
-            f"IT  = {fmt(sec.IT)} mm⁴{femtag}   Iω = {fmt(sec.Iw)} mm⁶\n"
-            f"iy  = {fmt(sec.iy)} mm   iz = {fmt(sec.iz)} mm   it = {fmt(getattr(sec,'it',0))} mm\n"
-            f"Wb,y = {fmt(getattr(sec,'Wb_y',0))}   Wb,z = {fmt(getattr(sec,'Wb_z',0))}   "
-            f"Wt = {fmt(getattr(sec,'Wb_t',0))}\n"
-            f"Wel,y = {fmt(getattr(sec,'Wel_y',0))}   Wpl,y = {fmt(getattr(sec,'Wpl_y',0))}   "
-            f"α_pl = {fmt(getattr(sec,'alpha_pl',1.0))}\n"
-            f"{sc} z_SC = {fmt(sec.z_SC)} mm   y_SC = {fmt(sec.y_SC)} mm\n"
-            f"κ = {fmt(sec.kappa)}   A_sz = {fmt(sec.Asz)} mm²")
+            f"{tr('Těžiště ve vstupní soustavě:')}  yT = {shown(sec.cx_raw)} mm   "
+            f"zT = {shown(sec.cz_raw)} mm\n"
+            f"A   = {shown(sec.A)} mm²\n"
+            f"Iy  = {shown(sec.Iy)} mm⁴      Iz = {shown(sec.Iz)} mm⁴\n"
+            f"Iyz = {shown(sec.Iyz)} mm⁴\n"
+            f"I1  = {shown(sec.I1)}   I2 = {shown(sec.I2)}   α={shown(sec.alpha)}°\n"
+            f"IT  = {shown(sec.IT)} mm⁴{femtag}   Iω = {shown(sec.Iw)} mm⁶\n"
+            f"iy  = {shown(sec.iy)} mm   iz = {shown(sec.iz)} mm   it = {shown(getattr(sec,'it',0))} mm\n"
+            f"Wb,y = {shown(getattr(sec,'Wb_y',0))}   Wb,z = {shown(getattr(sec,'Wb_z',0))}   "
+            f"Wt = {shown(getattr(sec,'Wb_t',0))}\n"
+            f"Wel,y = {shown(getattr(sec,'Wel_y',0))}   Wpl,y = {shown(getattr(sec,'Wpl_y',0))}   "
+            f"α_pl = {shown(getattr(sec,'alpha_pl',1.0))}\n"
+            f"{sc} z_SC = {shown(sec.z_SC)} mm   y_SC = {shown(sec.y_SC)} mm\n"
+            f"κ = {shown(sec.kappa)}   A_sz = {shown(sec.Asz)} mm²")

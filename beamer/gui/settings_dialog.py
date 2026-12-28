@@ -43,9 +43,10 @@ class SettingsDialog(QDialog):
         f.addRow(tr("Jazyk / Language"), self.lang_cb)
 
         self.theme_cb = NoWheelComboBox()
-        self.theme_cb.addItem(tr("Podle systému"), "system")
+        self.theme_cb.addItem(tr("Šedý"), "grey")
         self.theme_cb.addItem(tr("Světlý"), "light")
         self.theme_cb.addItem(tr("Tmavý"), "dark")
+        self.theme_cb.addItem(tr("Podle systému"), "system")
         self.theme_cb.setCurrentIndex(max(0, self.theme_cb.findData(SETTINGS.theme)))
         self.theme_cb.currentIndexChanged.connect(self._on_theme)
         f.addRow(tr("Vzhled"), self.theme_cb)
@@ -75,6 +76,16 @@ class SettingsDialog(QDialog):
         self.fmt_cb.setCurrentIndex(self.fmt_cb.findData(SETTINGS.number_format))
         self.fmt_cb.currentIndexChanged.connect(self._on_format)
         f.addRow(tr("Formát čísel"), self.fmt_cb)
+
+        self.mark_cb = NoWheelComboBox()
+        self.mark_cb.addItem(tr("Tečka (1.5)"), False)
+        self.mark_cb.addItem(tr("Čárka (1,5)"), True)
+        self.mark_cb.setCurrentIndex(int(bool(SETTINGS.decimal_comma)))
+        self.mark_cb.setToolTip(tr(
+            "Platí v programu, v kopírovaném textu i v uložených protokolech a obrázcích. "
+            "CSV má vždy tečku. Do polí jde napsat obojí."))
+        self.mark_cb.currentIndexChanged.connect(self._on_mark)
+        f.addRow(tr("Desetinný oddělovač"), self.mark_cb)
 
         self.dec_sp = NoWheelSpinBox()
         self.dec_sp.setRange(0, 10)
@@ -131,6 +142,11 @@ class SettingsDialog(QDialog):
         SETTINGS.language = self.lang_cb.currentData()
         SETTINGS.save()
         self.language_changed.emit()
+
+    def _on_mark(self, _):
+        SETTINGS.decimal_comma = bool(self.mark_cb.currentData())
+        SETTINGS.save()
+        self.display_changed.emit()
 
     def _on_theme(self, _):
         SETTINGS.theme = self.theme_cb.currentData()

@@ -8,7 +8,7 @@ nevejde na obrazovku a okno nejde zmenšit.
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, QRect, QSize, QPoint
-from PySide6.QtWidgets import QLayout, QSizePolicy
+from PySide6.QtWidgets import QLayout
 
 
 class FlowLayout(QLayout):

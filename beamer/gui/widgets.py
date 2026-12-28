@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QFormLayout, QLabel,
+    QWidget, QVBoxLayout, QHBoxLayout, QLabel,
     QPushButton, QScrollArea, QFrame,
     QTableWidget, QTableWidgetItem, QHeaderView, QSizePolicy, QLineEdit,
     QCheckBox, QToolButton, QMessageBox, QStackedWidget,
@@ -65,8 +65,9 @@ from ..model import (
     Material, Support, Hinge, ControlPoint, Load, CrossSectionDef, SectionSegment, Property, new_id,
 )
 from ..i18n import tr
-from ..settings import fmt, SETTINGS
-from .spin import NoWheelDoubleSpinBox, NoWheelComboBox
+from ..settings import SETTINGS, local, shown
+from .schema_labels import load_codes
+from .spin import NoWheelDoubleSpinBox, NoWheelComboBox, UnitForm, with_unit
 
 # parametry pro každý typ průřezu: (klíč, popisek, výchozí)
 SECTION_PARAMS = {
@@ -128,14 +129,14 @@ def _alive(w) -> bool:
         return False
 
 
-def _spin(val, mn=-1e9, mx=1e9, step=1.0, dec=3, suffix=""):
+def _spin(val, mn=-1e9, mx=1e9, step=1.0, dec=3, unit=""):
     sp = NoWheelDoubleSpinBox()
     sp.setRange(mn, mx)
     sp.setDecimals(dec)
     sp.setSingleStep(step)
     sp.setValue(val)
-    if suffix:
-        sp.setSuffix(suffix)
+    sp.unit = unit
+    sp.setMinimumWidth(58)       # rozsah ±1e9 by jinak roztáhl úzký panel
     sp.setMaximumWidth(140)
     return sp
 
@@ -188,11 +189,11 @@ class CardRail(QFrame):
     def _insert(self, w):
         self._v.insertWidget(self._v.count() - 1, w, 0, _Qt.AlignHCenter)
 
-    def add_card(self, icon, tooltip):
+    def add_card(self, key, tooltip):
         b = QToolButton()
         b.setObjectName("railBtn")
         b.setCheckable(True)
-        b.setIcon(icon)
+        b.setProperty("card", key)
         b.setIconSize(QSize(self.ICON, self.ICON))
         b.setFixedSize(self.BTN, self.BTN)
         b.setToolTip(tooltip)
@@ -201,6 +202,12 @@ class CardRail(QFrame):
         self._group.addButton(b, len(self._btns))
         self._btns.append(b)
         self._insert(b)
+
+    def recolor(self, ink, accent):
+        """Vykreslí ikony v barvách motivu."""
+        from .icons import card_icon
+        for b in self._btns:
+            b.setIcon(card_icon(b.property("card"), ink, self.ICON, accent))
 
     def add_separator(self):
         line = QFrame()
@@ -380,8 +387,6 @@ class InputPanel(QWidget):
         self._build()
 
     def _build(self):
-        from .icons import card_icon
-        from .theme import tokens
         host = QWidget()
         root = QHBoxLayout(host)
         root.setContentsMargins(0, 0, 0, 0)
@@ -402,8 +407,6 @@ class InputPanel(QWidget):
         root.addWidget(rail_scroll)
         root.addWidget(self.stack, 1)
 
-        ink = tokens(SETTINGS.theme)["text2"]
-        accent = tokens(SETTINGS.theme)["accent_fg"]
         for key, label, builders in self._cards():
             if key in self._RAIL_SEPARATOR_BEFORE:
                 self.rail.add_separator()
@@ -418,12 +421,18 @@ class InputPanel(QWidget):
                 b()
             self.layout.addStretch(1)
             self.stack.addWidget(page)
-            self.rail.add_card(card_icon(key, ink, CardRail.ICON, accent), label)
+            self.rail.add_card(key, label)
 
+        self.recolor_icons()
         self.rail.currentRowChanged.connect(self.stack.setCurrentIndex)
         self.rail.setCurrentRow(0)
         self._outer.addWidget(host)
         self._host = host
+
+    def recolor_icons(self):
+        from .theme import tokens
+        colors = tokens(SETTINGS.theme)
+        self.rail.recolor(colors["text2"], colors["accent_fg"])
 
     # Karty lišty jsou seskupené: nosník | materiál–průřez–PID | úseky–podpory–
     # zatížení | vyhodnocení.
@@ -463,7 +472,7 @@ class InputPanel(QWidget):
     # ── obecné ──
     def _build_general(self):
         box = self._group(tr("Nosník"), expanded=True, persist_key="general")
-        f = QFormLayout()
+        f = UnitForm()
         box.content_layout.addLayout(f)
         # celková délka L se odvozuje z délek úseků – v menu se nezobrazuje
         self.theory_cb = NoWheelComboBox()
@@ -488,7 +497,7 @@ class InputPanel(QWidget):
 
     def _update_len_label(self):
         if hasattr(self, "len_lbl"):
-            self.len_lbl.setText(f"{self.state.length:.1f} mm")
+            self.len_lbl.setText(local(f"{self.state.length:.1f} mm"))
 
     def _on_length(self, v):
         self.state.length = v
@@ -517,7 +526,8 @@ class InputPanel(QWidget):
         row.addWidget(addb)
         v.addLayout(row)
 
-        librow = QHBoxLayout()
+        from .flow_layout import FlowLayout
+        librow = FlowLayout()
         save_lib = QPushButton(tr("💾 Do knihovny ▾"))
         save_lib.clicked.connect(self._material_save_menu)
         librow.addWidget(save_lib)
@@ -533,7 +543,7 @@ class InputPanel(QWidget):
 
         # editovatelný formulář – vždy předvyplněný hodnotami zvoleného materiálu
         self.mat_edit_host = QWidget()
-        self.mat_edit_form = QFormLayout(self.mat_edit_host)
+        self.mat_edit_form = UnitForm(self.mat_edit_host)
         self.mat_edit_form.setContentsMargins(0, 0, 0, 0)
         v.addWidget(self.mat_edit_host)
 
@@ -576,9 +586,9 @@ class InputPanel(QWidget):
         name.textChanged.connect(lambda s, mm=m: (setattr(mm, "name", s), self._mat_renamed()))
         self.mat_edit_form.addRow(tr("Název:"), name)
         for attr, label, suf, dec in [
-            ("E", "E", " MPa", 0), ("G", "G", " MPa", 0), ("nu", "ν", "", 3),
-            ("Re", "Re (mez kluzu)", " MPa", 0), ("Rm", "Rm (pevnost)", " MPa", 0),
-            ("rho", "ρ", " g/cm³", 3),
+            ("E", "E", "MPa", 0), ("G", "G", "MPa", 0), ("nu", "ν", "", 3),
+            ("Re", "Re (mez kluzu)", "MPa", 0), ("Rm", "Rm (pevnost)", "MPa", 0),
+            ("rho", "ρ", "g/cm³", 3),
         ]:
             sp = _spin(getattr(m, attr), 0, 1e6, 1.0, dec, suf)
             sp.valueChanged.connect(
@@ -586,7 +596,7 @@ class InputPanel(QWidget):
                                            setattr(mm, "is_custom", True), self._emit()))
             self.mat_edit_form.addRow(tr(label) + ":", sp)
         # součinitel teplotní roztažnosti α [1/°C] (μstrain/°C ×1e-6)
-        asp = _spin(getattr(m, "alpha", 12e-6) * 1e6, 0, 1e3, 0.5, 2, " ×10⁻⁶/°C")
+        asp = _spin(getattr(m, "alpha", 12e-6) * 1e6, 0, 1e3, 0.5, 2, "10⁻⁶/°C")
         asp.valueChanged.connect(
             lambda val, mm=m: (setattr(mm, "alpha", val * 1e-6),
                                setattr(mm, "is_custom", True), self._emit()))
@@ -711,7 +721,8 @@ class InputPanel(QWidget):
         self.seclib_layout.setContentsMargins(0, 0, 0, 0)
         v.addWidget(self.seclib_host)
         v.addWidget(self._hsep())
-        brow = QHBoxLayout()
+        from .flow_layout import FlowLayout
+        brow = FlowLayout()
         addb = QPushButton(tr("+ Přidat průřez"))
         addb.clicked.connect(self._add_library_section)
         brow.addWidget(addb)
@@ -731,6 +742,7 @@ class InputPanel(QWidget):
         if not self.state.sections:
             empty = QLabel(tr("(zatím prázdné – přidej průřez, nebo použij → knihovna u úseku)"))
             empty.setObjectName("hint")
+            empty.setWordWrap(True)
             self.seclib_layout.addWidget(empty)
         for s in self.state.sections:
             self.seclib_layout.addWidget(self._library_section_row(s))
@@ -831,13 +843,17 @@ class InputPanel(QWidget):
         se zavolá po změně (typicky _refresh_parts / _refresh_properties)."""
         id_attr = which + "_id"
         w = QWidget()
-        h = QHBoxLayout(w)
-        h.setContentsMargins(0, 0, 0, 0)
+        v = QVBoxLayout(w)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(4)
         cb = NoWheelComboBox()
         fill_section_combo(cb, self.state, getattr(obj, id_attr, None))
         cb.currentIndexChanged.connect(
             lambda _, c=cb: self._on_section_choice(obj, id_attr, c, after))
-        h.addWidget(cb, 1)
+        v.addWidget(cb)
+        from .flow_layout import FlowLayout
+        h = FlowLayout(h_spacing=4)
+        v.addLayout(h)
         edit = QPushButton(tr("Upravit…"))
         edit.clicked.connect(lambda: self._edit_effective_section(obj, which, after))
         h.addWidget(edit)
@@ -938,7 +954,7 @@ class InputPanel(QWidget):
                              expanded=(len(self.state.properties) <= 2
                                        or p is getattr(self, "_expand_obj", None)))
         cl = box.content_layout
-        fn = QFormLayout()
+        fn = UnitForm()
         cl.addLayout(fn)
         nm = QLineEdit(p.name)
         nm.setPlaceholderText(tr("název vlastnosti"))
@@ -946,7 +962,7 @@ class InputPanel(QWidget):
                                b.setTitle(f"PID {pp.pid}: {pp.name or '—'}"),
                                self._refresh_parts(), self._emit()))
         fn.addRow(tr("Název:"), nm)
-        rot = _spin(getattr(p, "rotation", 0.0), -360, 360, 5, 1, " °")
+        rot = _spin(getattr(p, "rotation", 0.0), -360, 360, 5, 1, "°")
         rot.valueChanged.connect(lambda v, pp=p: (setattr(pp, "rotation", v),
                                                   self._refresh_parts(), self._emit()))
         fn.addRow(tr("Natočení:"), rot)
@@ -966,7 +982,7 @@ class InputPanel(QWidget):
             eb.clicked.connect(lambda _, pp=p: self._edit_composite(pp))
             cl.addWidget(eb)
         else:
-            f = QFormLayout()
+            f = UnitForm()
             cl.addLayout(f)
             mcb = NoWheelComboBox()
             fill_material_combo(mcb, self.state, p.material_id)
@@ -983,8 +999,8 @@ class InputPanel(QWidget):
                 cl.addWidget(self._section_picker(p, "sec2", self._refresh_properties))
 
         cl.addLayout(self._dup_del_row(
-            tr("Duplikovat PID"), lambda: self._dup_property(p),
-            tr("Smazat PID"), lambda: self._del_property(p)))
+            tr("Duplikovat"), lambda: self._dup_property(p),
+            tr("Smazat"), lambda: self._del_property(p)))
         return box
 
     def _toggle_prop_composite(self, p, on):
@@ -1117,10 +1133,10 @@ class InputPanel(QWidget):
                              expanded=(len(self.state.section_segments) <= 2
                                        or seg is getattr(self, "_expand_obj", None)))
         cl = box.content_layout
-        f = QFormLayout()
+        f = UnitForm()
         cl.addLayout(f)
         # délka
-        lsp = _spin(seg.length, 0.01, 1e6, 50, 1, " mm")
+        lsp = _spin(seg.length, 0.01, 1e6, 50, 1, "mm")
         lsp.valueChanged.connect(lambda val, s=seg, b=box: self._set_part_length(s, val, b))
         f.addRow(tr("Délka:"), lsp)
         # součinitel vzpěrné délky μ (L_vzpěr = μ·L); posouzení vzpěru fáze 1
@@ -1132,7 +1148,7 @@ class InputPanel(QWidget):
         # 0 = konzervativní dlouhá deska. Délka úseku není automaticky příčná
         # podpora stěny; konečný poměr stran se smí použít jen po explicitním zadání.
         alb = getattr(seg, "local_buckling_length", None)
-        asp = _spin(float(alb or 0.0), 0.0, 1e6, 10.0, 1, " mm")
+        asp = _spin(float(alb or 0.0), 0.0, 1e6, 10.0, 1, "mm")
         asp.setSpecialValueText(tr("dlouhá deska"))
         asp.setToolTip(tr("Rozteč příčných podpor stěny pro lokální boulení; "
                           "0 = konzervativní dlouhá deska."))
@@ -1166,7 +1182,8 @@ class InputPanel(QWidget):
                                             self._on_part_material(s, c, b, idx))
             f.addRow(tr("Materiál:"), mcb)
             f.addRow(tr("Průřez:"), self._section_picker(seg, "sec1", self._refresh_parts))
-            prow = QHBoxLayout()
+            from .flow_layout import FlowLayout
+            prow = FlowLayout()
             for txt, fn in ((tr("💾 Uložit profil ▾"), self._profile_save_menu),
                             (tr("📂 Z knihovny"), self._profile_from_lib),
                             (tr("⤓ Import"), self._import_profile),
@@ -1185,8 +1202,8 @@ class InputPanel(QWidget):
         # duplikovat / smazat úsek
         if len(self.state.section_segments) > 1:
             cl.addLayout(self._dup_del_row(
-                tr("Duplikovat úsek"), lambda: self._dup_part(seg),
-                tr("Smazat úsek"), lambda: self._del_part(seg)))
+                tr("Duplikovat"), lambda: self._dup_part(seg),
+                tr("Smazat"), lambda: self._del_part(seg)))
         else:
             du = QPushButton(tr("Duplikovat úsek"))
             du.clicked.connect(lambda _, s=seg: self._dup_part(s))
@@ -1435,24 +1452,17 @@ class InputPanel(QWidget):
             self.sup_layout.addWidget(self._support_row(i, sup))
 
     def _support_row(self, i, sup):
-        """Jedna podpora na DVĚ řádky (aby se vešly všechny ovládací prvky):
-        1) číslo, poloha x, typ; 2) úhel (rolna) / tuhost (pružina) / svislá
-        vazba (tuhé) + smazat."""
+        """Jedna podpora: číslo, typ a smazání, pod nimi poloha, úhel (rolna),
+        tuhost (pružina) nebo svislá vazba (tuhé) a 3D vazby."""
         fr = QFrame()
         fr.setObjectName("supportRow")
-        fr.setStyleSheet("#supportRow{border:1px solid palette(mid);border-radius:4px;}")
         outer = QVBoxLayout(fr)
         outer.setContentsMargins(6, 4, 6, 4)
         outer.setSpacing(3)
 
-        r1 = QHBoxLayout(); r1.setSpacing(4)
+        head = QHBoxLayout(); head.setSpacing(4)
         num = QLabel(f"{i + 1}."); num.setStyleSheet("font-weight:bold;")
-        r1.addWidget(num)
-        r1.addWidget(QLabel(tr("x:")))
-        xsp = _spin(sup.x, 0, 1e6, 50, 1, " mm")
-        xsp.valueChanged.connect(lambda val, s=sup: (setattr(s, "x", val), self._emit()))
-        r1.addWidget(xsp, 1)
-        r1.addWidget(QLabel(tr("typ:")))
+        head.addWidget(num)
         cb = NoWheelComboBox()
         for tp, lbl in [("pin", "kloub"), ("roller", "rolna"),
                         ("fixed", "vetknutí"), ("spring", "pružina")]:
@@ -1461,32 +1471,36 @@ class InputPanel(QWidget):
         cb.currentIndexChanged.connect(
             lambda _, s=sup, c=cb: (setattr(s, "type", c.currentData()),
                                     self._refresh_supports(), self._emit()))
-        r1.addWidget(cb, 1)
-        outer.addLayout(r1)
-
-        r2 = QHBoxLayout(); r2.setSpacing(4)
-        if sup.type == "roller":
-            r2.addWidget(QLabel(tr("úhel:")))
-            asp = _spin(sup.angle, -180, 180, 5, 0, " °")
-            asp.valueChanged.connect(lambda val, s=sup: (setattr(s, "angle", val), self._emit()))
-            r2.addWidget(asp)
-        if sup.type == "spring":
-            r2.addWidget(QLabel(tr("tuhost:")))
-            ksp = _spin(getattr(sup, "spring_z", 0.0), 0, 1e12, 100, 1, " N/mm")
-            ksp.setToolTip(tr("Tuhost svislé pružiny k_z [N/mm] – měkčí = menší reakce"))
-            ksp.valueChanged.connect(lambda val, s=sup: (setattr(s, "spring_z", val), self._emit()))
-            r2.addWidget(ksp, 1)
-        else:
-            r2.addWidget(QLabel(tr("vazba:")))
-            r2.addWidget(self._vertical_bond_cell(sup), 1)
+        head.addWidget(cb, 1)
         db = QPushButton("✕"); db.setMaximumWidth(30)
         db.setToolTip(tr("Smazat podporu"))
         db.clicked.connect(lambda _, s=sup: self._del_support(s))
-        r2.addWidget(db)
-        outer.addLayout(r2)
+        head.addWidget(db)
+        outer.addLayout(head)
 
-        r3 = QHBoxLayout(); r3.setSpacing(8)
-        r3.addWidget(QLabel(tr("3D vazby:")))
+        form = UnitForm()
+        form.setVerticalSpacing(3)
+        outer.addLayout(form)
+
+        def bind(attr, *args):
+            sp = _spin(getattr(sup, attr, 0.0), *args)
+            sp.valueChanged.connect(lambda val: (setattr(sup, attr, val), self._emit()))
+            return sp
+
+        form.addRow(tr("x:"), bind("x", 0, 1e6, 50, 1, "mm"))
+        if sup.type == "roller":
+            form.addRow(tr("úhel:"), bind("angle", -180, 180, 5, 0, "°"))
+        if sup.type == "spring":
+            kz = bind("spring_z", 0, 1e12, 100, 1, "N/mm")
+            kz.setToolTip(tr("Tuhost svislé pružiny k_z [N/mm] – měkčí = menší reakce"))
+            form.addRow(tr("tuhost k_z:"), kz)
+            form.addRow(tr("tuhost k_y:"), bind("spring_y", 0, 1e12, 100, 1, "N/mm"))
+        else:
+            form.addRow(with_unit(tr("vazba:"), "mm"), self._vertical_bond_cell(sup))
+
+        from .flow_layout import FlowLayout
+        bonds = FlowLayout(h_spacing=8, v_spacing=2)
+        bonds.addWidget(QLabel(tr("3D vazby:")))
         defaults = {
             "restrain_y": True,
             "restrain_rz": sup.type == "fixed",
@@ -1502,16 +1516,8 @@ class InputPanel(QWidget):
             chk.toggled.connect(
                 lambda on, s=sup, a=attr: (setattr(s, a, bool(on)), self._emit())
             )
-            r3.addWidget(chk)
-        if sup.type == "spring":
-            r3.addWidget(QLabel("k_y:"))
-            ky = _spin(getattr(sup, "spring_y", 0.0), 0, 1e12, 100, 1, " N/mm")
-            ky.valueChanged.connect(
-                lambda val, s=sup: (setattr(s, "spring_y", val), self._emit())
-            )
-            r3.addWidget(ky, 1)
-        r3.addStretch(1)
-        outer.addLayout(r3)
+            bonds.addWidget(chk)
+        outer.addLayout(bonds)
         return fr
 
     def _vertical_bond_cell(self, sup):
@@ -1522,7 +1528,6 @@ class InputPanel(QWidget):
         hb = QHBoxLayout(cont)
         hb.setContentsMargins(0, 0, 0, 0); hb.setSpacing(2)
         mode = NoWheelComboBox()
-        mode.setMaximumWidth(66)
         for key, lbl in (("rigid", "tuhá"), ("gap", "vůle"), ("settle", "posun")):
             mode.addItem(tr(lbl), key)
         cur = ("gap" if float(getattr(sup, "gap", 0) or 0) > 1e-12
@@ -1531,7 +1536,7 @@ class InputPanel(QWidget):
         mode.setCurrentIndex(max(0, mode.findData(cur)))
         init = (getattr(sup, "gap", 0.0) if cur == "gap"
                 else getattr(sup, "settlement", 0.0))
-        val = _spin(init, -1e6, 1e6, 1, 3, " mm")
+        val = _spin(init, -1e6, 1e6, 1, 3, "mm")
         val.setEnabled(cur != "rigid")
         if cur == "gap":
             val.setMinimum(0.0)
@@ -1730,8 +1735,8 @@ class InputPanel(QWidget):
         R = sum((l.q1 + l.q2) / 2 * (l.x2 - l.x1) for l in new_loads)
         QMessageBox.information(
             self, tr("Křivka zatížení"),
-            tr("Načteno %d bodů → %d spojitých úseků.\nVýslednice R = %.1f N.")
-            % (len(pts), len(new_loads), R))
+            local(tr("Načteno %d bodů → %d spojitých úseků.\nVýslednice R = %.1f N.")
+                  % (len(pts), len(new_loads), R)))
 
     def _refresh_loads(self):
         while self.loads_layout.count():
@@ -1749,15 +1754,18 @@ class InputPanel(QWidget):
                   "moment": "Ohyb. moment", "torsion": "Krut", "thermal": "Teplota",
                   "self_weight": "Vlastní tíha"}
         base = tr(labels.get(ld.type, ld.type))
+        code = load_codes(self.state.loads).get(id(ld))
+        if code:                        # stejné označení jako ve schématu
+            base = f"{code} · {base}"
         nm = f" · {ld.name}" if ld.name else ""
         if ld.type == "point_force":
             v = f"  Fz={ld.Fz:.0f} N @ x={ld.x:.0f}"
             if abs(getattr(ld, "Fy", 0.0)) > 1e-9:
                 v += f"  Fy={ld.Fy:.0f} N"
         elif ld.type == "distributed":
-            v = f"  q={ld.q1:.4g}→{ld.q2:.4g} ({ld.x1:.0f}–{ld.x2:.0f})"
+            v = local(f"  q={ld.q1:.4g}→{ld.q2:.4g} ({ld.x1:.0f}–{ld.x2:.0f})")
             if abs(getattr(ld, "qy1", 0.0)) > 1e-9 or abs(getattr(ld, "qy2", 0.0)) > 1e-9:
-                v += f"  qy={ld.qy1:.4g}→{ld.qy2:.4g}"
+                v += local(f"  qy={ld.qy1:.4g}→{ld.qy2:.4g}")
         elif ld.type == "moment":
             v = f"  My={ld.My:.0f} @ x={ld.x:.0f}"
             if abs(getattr(ld, "Mz", 0.0)) > 1e-9:
@@ -1777,7 +1785,7 @@ class InputPanel(QWidget):
         box = CollapsibleBox(self._load_title(ld),
                              expanded=(n <= 3 or ld is getattr(self, "_expand_obj", None)))
         cl = box.content_layout
-        f = QFormLayout()
+        f = UnitForm()
         cl.addLayout(f)
 
         name = QLineEdit(ld.name)
@@ -1796,26 +1804,26 @@ class InputPanel(QWidget):
                 lambda _, l=ld, c=lccb: (setattr(l, "load_case_id", c.currentData()), self._emit()))
             f.addRow(tr("Stav (LC):"), lccb)
 
-        def bind(attr, suffix, dec=2, step=1.0):
-            sp = _spin(getattr(ld, attr), -1e9, 1e9, step, dec, suffix)
+        def bind(attr, unit, dec=2, step=1.0):
+            sp = _spin(getattr(ld, attr), -1e9, 1e9, step, dec, unit)
             sp.valueChanged.connect(lambda v, a=attr, b=box: (setattr(ld, a, v),
                                                              b.setTitle(self._load_title(ld)), self._emit()))
             return sp
 
         if ld.type == "point_force":
             import math as _m
-            f.addRow("x:", bind("x", " mm", 1, 50))
-            f.addRow("Fx:", bind("Fx", " N"))
-            fz_sp = bind("Fz", " N")
-            fy_sp = bind("Fy", " N")
+            f.addRow("x:", bind("x", "mm", 1, 50))
+            f.addRow("Fx:", bind("Fx", "N"))
+            fz_sp = bind("Fz", "N")
+            fy_sp = bind("Fy", "N")
             f.addRow(tr("Fz (svislá, +nahoru):"), fz_sp)
             f.addRow(tr("Fy (vodorovná):"), fy_sp)
             # Alternativní zadání příčné síly velikostí + úhlem (obousměrně
             # provázané s Fy/Fz). Úhel od svislé DOLŮ (gravitace = 0°), + k Fy.
             mag0 = _m.hypot(ld.Fy, ld.Fz)
             ang0 = _m.degrees(_m.atan2(ld.Fy, -ld.Fz)) if mag0 > 1e-9 else 0.0
-            mag_sp = _spin(mag0, 0.0, 1e9, 1.0, 2, " N")
-            ang_sp = _spin(ang0, -180.0, 180.0, 5.0, 1, " °")
+            mag_sp = _spin(mag0, 0.0, 1e9, 1.0, 2, "N")
+            ang_sp = _spin(ang0, -180.0, 180.0, 5.0, 1, "°")
             ang_sp.setToolTip(tr("Úhel příčné síly od svislé dolů (0° = dolů, "
                                  "90° = ve směru +Fy). Velikost + úhel se přepočtou na Fy, Fz."))
             _lock = {"on": False}
@@ -1845,8 +1853,8 @@ class InputPanel(QWidget):
             f.addRow(tr("úhel od svislé [°]:"), ang_sp)
             # Zadání hmotností: Fz = −m·g (tíha dolů; násobek g/přetížení dá
             # faktor zatěžovacího stavu/kombinace). Provázané obousměrně s Fz.
-            m_sp = _spin(-ld.Fz / G_STD, -1e9, 1e9, 1.0, 3, " kg")
-            m_sp.setToolTip(tr("Hmotnost břemene: Fz = −m·g (g = 9,80665 m/s²). "
+            m_sp = _spin(-ld.Fz / G_STD, -1e9, 1e9, 1.0, 3, "kg")
+            m_sp.setToolTip(tr("Hmotnost břemene: Fz = −m·g (g = 9.80665 m/s²). "
                                "Přetížení n zadej faktorem zatěžovacího stavu."))
             _mlock = {"on": False}
 
@@ -1867,30 +1875,30 @@ class InputPanel(QWidget):
             m_sp.valueChanged.connect(_from_mass)
             fz_sp.valueChanged.connect(_to_mass)
             f.addRow(tr("hmotnost m (nebo):"), m_sp)
-            f.addRow(tr("excentricita:"), bind("eccentricity", " mm"))
+            f.addRow(tr("excentricita:"), bind("eccentricity", "mm"))
             repl = QPushButton(tr("↦ Nahradit spojitým…"))
             repl.clicked.connect(lambda _, l=ld: self._open_loadgen(l))
             cl.addWidget(repl)
         elif ld.type == "distributed":
-            f.addRow("x1:", bind("x1", " mm", 1, 50))
-            f.addRow("x2:", bind("x2", " mm", 1, 50))
-            q1_sp = bind("q1", " N/mm", 3, 0.1)
-            q2_sp = bind("q2", " N/mm", 3, 0.1)
+            f.addRow("x1:", bind("x1", "mm", 1, 50))
+            f.addRow("x2:", bind("x2", "mm", 1, 50))
+            q1_sp = bind("q1", "N/mm", 3, 0.1)
+            q2_sp = bind("q2", "N/mm", 3, 0.1)
             f.addRow(tr("q1 (svislé, +nahoru):"), q1_sp)
             f.addRow(tr("q2 (svislé):"), q2_sp)
-            f.addRow(tr("qy1 (vodorovné, +y):"), bind("qy1", " N/mm", 3, 0.1))
-            f.addRow(tr("qy2 (vodorovné):"), bind("qy2", " N/mm", 3, 0.1))
+            f.addRow(tr("qy1 (vodorovné, +y):"), bind("qy1", "N/mm", 3, 0.1))
+            f.addRow(tr("qy2 (vodorovné):"), bind("qy2", "N/mm", 3, 0.1))
             self._mass_rows_distributed(f, ld, box, q1_sp, q2_sp)
         elif ld.type == "moment":
-            f.addRow("x:", bind("x", " mm", 1, 50))
-            f.addRow(tr("My (kolem y):"), bind("My", " N·mm"))
-            f.addRow(tr("Mz (kolem z):"), bind("Mz", " N·mm"))
+            f.addRow("x:", bind("x", "mm", 1, 50))
+            f.addRow(tr("My (kolem y):"), bind("My", "N·mm"))
+            f.addRow(tr("Mz (kolem z):"), bind("Mz", "N·mm"))
         elif ld.type == "torsion":
-            f.addRow("x:", bind("x", " mm", 1, 50))
-            f.addRow("Mx:", bind("Mx", " N·mm"))
+            f.addRow("x:", bind("x", "mm", 1, 50))
+            f.addRow("Mx:", bind("Mx", "N·mm"))
         elif ld.type == "self_weight":
-            x1_sp = bind("x1", " mm", 1, 50)
-            x2_sp = bind("x2", " mm", 1, 50)
+            x1_sp = bind("x1", "mm", 1, 50)
+            x2_sp = bind("x2", "mm", 1, 50)
             f.addRow("x1:", x1_sp)
             f.addRow("x2:", x2_sp)
             info = QLabel()
@@ -1901,7 +1909,7 @@ class InputPanel(QWidget):
                 try:
                     from ..selfweight import summary
                     M, W = summary(self.state, ld)
-                    info.setText(tr("Hmotnost M = %.3f kg, tíha G = %.2f N") % (M, W))
+                    info.setText(local(tr("Hmotnost M = %.3f kg, tíha G = %.2f N") % (M, W)))
                 except Exception as e:
                     info.setText(tr("Vlastní tíhu nelze spočítat: ") + str(e))
 
@@ -1918,10 +1926,10 @@ class InputPanel(QWidget):
             hint.setWordWrap(True); hint.setObjectName("hint")
             cl.addWidget(hint)
         elif ld.type == "thermal":
-            f.addRow("x1:", bind("x1", " mm", 1, 50))
-            f.addRow("x2:", bind("x2", " mm", 1, 50))
-            f.addRow(tr("ΔT [°C]:"), bind("dT", " °C", 1, 5))
-            f.addRow(tr("gradient ΔT [°C]:"), bind("dT_grad", " °C", 1, 5))
+            f.addRow("x1:", bind("x1", "mm", 1, 50))
+            f.addRow("x2:", bind("x2", "mm", 1, 50))
+            f.addRow(tr("ΔT [°C]:"), bind("dT", "°C", 1, 5))
+            f.addRow(tr("gradient ΔT [°C]:"), bind("dT_grad", "°C", 1, 5))
             hint = QLabel(tr("ΔT = rovnoměrný ohřev → osová dilatace (pnutí jen při "
                              "vazbě). Gradient = teplota horního vlákna − dolního → "
                              "křivost/ohyb (napětí jen při vazbě; α z materiálu)."))
@@ -1929,8 +1937,8 @@ class InputPanel(QWidget):
             cl.addWidget(hint)
 
         cl.addLayout(self._dup_del_row(
-            tr("Duplikovat zatížení"), lambda: self._dup_load(ld),
-            tr("Smazat zatížení"), lambda: self._del_load(ld)))
+            tr("Duplikovat"), lambda: self._dup_load(ld),
+            tr("Smazat"), lambda: self._del_load(ld)))
         return box
 
     def _mass_rows_distributed(self, f, ld, box, q1_sp, q2_sp):
@@ -1939,9 +1947,9 @@ class InputPanel(QWidget):
         na x1–x2. Vše obousměrně provázané s q1/q2; do modelu se zapíše přesná
         hodnota (pole q ukazuje zaokrouhleně), takže se nic neztratí."""
         k = G_STD / 1000.0                 # kg/m → N/mm
-        m1 = _spin(-ld.q1 / k, -1e9, 1e9, 0.1, 3, " kg/m")
-        m2 = _spin(-ld.q2 / k, -1e9, 1e9, 0.1, 3, " kg/m")
-        mt = _spin(0.0, -1e9, 1e9, 1.0, 3, " kg")
+        m1 = _spin(-ld.q1 / k, -1e9, 1e9, 0.1, 3, "kg/m")
+        m2 = _spin(-ld.q2 / k, -1e9, 1e9, 0.1, 3, "kg/m")
+        mt = _spin(0.0, -1e9, 1e9, 1.0, 3, "kg")
         for w in (m1, m2):
             w.setToolTip(tr("Hmotnost na metr délky: q = −m'·g (tíha dolů)."))
         mt.setToolTip(tr("Celková hmotnost rozložená rovnoměrně na x1–x2 "
@@ -1999,9 +2007,9 @@ class InputPanel(QWidget):
         for sp in (q1_sp, q2_sp):
             sp.valueChanged.connect(sync_from_q)
         for i in range(f.rowCount()):
-            it = f.itemAt(i, QFormLayout.FieldRole)
+            it = f.itemAt(i, UnitForm.FieldRole)
             w = it.widget() if it is not None else None
-            if isinstance(w, NoWheelDoubleSpinBox) and w.suffix() == " mm":
+            if isinstance(w, NoWheelDoubleSpinBox) and w.unit == "mm":
                 w.valueChanged.connect(sync_from_q)
         f.addRow(tr("m'1 hmotnost (nebo):"), m1)
         f.addRow(tr("m'2 hmotnost:"), m2)
@@ -2079,7 +2087,7 @@ class InputPanel(QWidget):
     # ── součinitel + plasticita ──
     def _build_factors(self):
         box = self._group(tr("Součinitel"), expanded=False, persist_key="factors")
-        f = QFormLayout()
+        f = UnitForm()
         box.content_layout.addLayout(f)
         self.af_sp = _spin(self.state.additional_factor, 0.0, 100.0, 0.05, 3)
         self.af_sp.valueChanged.connect(lambda v: (setattr(self.state, "additional_factor", v), self._emit()))
@@ -2123,216 +2131,6 @@ class InputPanel(QWidget):
         self._build()
         if 0 <= cur < self.rail.count():
             self.rail.setCurrentRow(cur)
-
-
-class ResultsPanel(QWidget):
-    """Sbalitelné sekce s výsledky (karta Průřez): vlastnosti průřezu, napětí
-    v řezu, VVÚ (extrémy), posouzení celého nosníku.
-
-    Vlastnosti a napětí se aktualizují ihned (živě); VVÚ a posouzení po výpočtu.
-    Stav rozbalení každé sekce se pamatuje (persist_key)."""
-
-    def __init__(self):
-        super().__init__()
-        outer = QVBoxLayout(self)
-        outer.setContentsMargins(0, 0, 0, 0)
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.NoFrame)
-        host = QWidget()
-        self._v = QVBoxLayout(host)
-        self._v.setContentsMargins(0, 0, 0, 0)
-        self._v.setSpacing(4)
-        scroll.setWidget(host)
-        outer.addWidget(scroll)
-
-        self.box_props = CollapsibleBox(tr("Vlastnosti průřezu"), expanded=True, persist_key="res_props")
-        self.box_stress = CollapsibleBox(tr("Napětí v řezu"), expanded=True, persist_key="res_stress")
-        self.box_vvu = CollapsibleBox(tr("VVÚ (extrémy)"), expanded=False, persist_key="res_vvu")
-        self.box_assess = CollapsibleBox(tr("Posouzení (celý nosník)"), expanded=True, persist_key="res_assess")
-        self.tbl_props = self._mk_table(self.box_props)
-        self.tbl_stress = self._mk_table(self.box_stress)
-        self.tbl_vvu = self._mk_table(self.box_vvu)
-        self.tbl_assess = self._mk_table(self.box_assess)
-        for b in (self.box_props, self.box_stress, self.box_vvu, self.box_assess):
-            self._v.addWidget(b)
-        self._v.addStretch(1)
-        self.clear_analysis()
-
-    def _mk_table(self, box):
-        t = QTableWidget(0, 2)
-        t.horizontalHeader().setVisible(False)
-        t.verticalHeader().setVisible(False)
-        t.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
-        t.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        t.setEditTriggers(QTableWidget.NoEditTriggers)
-        box.content_layout.addWidget(t)
-        return t
-
-    def _fill(self, table, rows):
-        table.setRowCount(0)
-        for name, val in rows:
-            r = table.rowCount()
-            table.insertRow(r)
-            table.setItem(r, 0, QTableWidgetItem(name))
-            table.setItem(r, 1, QTableWidgetItem(val))
-        _fit_table(table)
-
-    def set_section(self, sec, title=None, assess=None):
-        """Živá aktualizace charakteristik průřezu. `assess` (dict z analysis._assess
-        / values_at_x) = posouzení PRO TENTO řez (σ/τ/σ_red/RF) – zobrazí se hned
-        pod charakteristikami, aby sedělo s vybraným úsekem i s grafem."""
-        if title is None:
-            title = tr("— Průřez —")
-        # posouzení vybraného řezu
-        prows = []
-        if assess is not None and not assess.get("assessment_available", True):
-            prows.append((tr("⚠ Posouzení není dostupné"),
-                          tr(assess.get("assessment_note", ""))))
-        elif assess is not None and assess.get("materials"):
-            # složený PID z různých materiálů → napětí a RF per materiál
-            # (σ modulem vážené + τ z variabilní-G torze → von Mises)
-            prows.append((tr("Složený průřez – napětí per materiál (σ, τ, σ_red):"), ""))
-            if assess.get("b1_fallback"):
-                prows.append((tr("  ⚠ FEM pole selhalo – jen normálové σ (τ=0)!"), ""))
-                if assess.get("fallback_reason"):
-                    prows.append((tr("  Důvod"), assess["fallback_reason"]))
-            if assess.get("sigma_red_combined"):
-                prows.append((tr("  σ_red = konzervativní σ⊕τ (špičky sečteny)"), ""))
-            for m in assess["materials"]:
-                prows.append((f"  {m['material']}: σ / τ / σ_red [MPa]",
-                              f"{fmt(m.get('sigma_max', 0))} / {fmt(m.get('tau_max', 0))}"
-                              f" / {fmt(m.get('mises_max', m.get('sigma_max', 0)))}"))
-                prows.append((f"  {m['material']}: RF_yield / RF_ult",
-                              f"{fmt(m.get('RF_yield', 0))} / {fmt(m.get('RF_ultimate', 0))}"))
-            prows.append(("RF (řídicí = min přes materiály)",
-                          f"{fmt(assess.get('RF', 0))} ({assess.get('critical', '')})"))
-        elif assess is not None:
-            z_sg = assess.get("sigma_z")
-            z_tu = assess.get("tau_z")
-            sig_lbl = "σ (normál.) [MPa]"
-            tau_lbl = "τ (smyk) [MPa]"
-            if z_sg is not None:
-                sig_lbl = f"σ (normál.) @ z={z_sg:.1f} [MPa]"
-            if z_tu is not None:
-                tau_lbl = f"τ (smyk) @ z={z_tu:.1f} [MPa]"
-            combined = assess.get("sigma_red_combined", False)
-            red_lbl = ("σ_red = √(σ_max²+3τ_max²) [MPa]" if combined
-                       else "σ_red (max von Mises v řezu) [MPa]")
-            prows = [
-                (sig_lbl, fmt(assess.get("sigma_max", 0))),
-                (tau_lbl, fmt(assess.get("tau_max", 0))),
-                (red_lbl, fmt(assess.get("mises_max", 0))),
-            ]
-            if z_sg is not None and z_tu is not None and not combined \
-                    and abs(z_sg - z_tu) > 1e-6:
-                prows.append((tr("  σ a τ jsou špičky v různých vláknech"), ""))
-            prows += [
-                ("RF_yield / RF_ult",
-                 f"{fmt(assess.get('RF_yield', 0))} / {fmt(assess.get('RF_ultimate', 0))}"),
-            ]
-            if assess.get("RF_local_buckling") is not None:
-                wall = tr(assess.get("critical_wall", ""))
-                prows.append(("RF_local buckling",
-                              f"{fmt(assess['RF_local_buckling'])} ({wall})"))
-            if assess.get("RF_crippling") is not None:
-                prows.append(("RF_crippling", fmt(assess["RF_crippling"])))
-            if assess.get("local_stability_note"):
-                prows.append((tr("Lokální stabilita"),
-                              tr(assess["local_stability_note"])))
-            prows.append(("RF", f"{fmt(assess.get('RF', 0))} "
-                                  f"({assess.get('critical','')})"))
-        # nadpis řezu (který úsek / kde) → do hlavičky boxu vlastností
-        cap = (title or "").strip(" —")
-        self.box_props.setTitle(tr("Vlastnosti průřezu") + (f" · {cap}" if cap else ""))
-        rows = []
-        if sec and sec.valid:
-            rows += [
-                (tr("těžiště yT [mm]"), fmt(getattr(sec, "cx_raw", 0.0))),
-                (tr("těžiště zT [mm]"), fmt(getattr(sec, "cz_raw", 0.0))),
-                ("A [mm²]", fmt(sec.A)),
-                ("Iy [mm⁴]", fmt(sec.Iy)),
-                ("Iz [mm⁴]", fmt(sec.Iz)),
-                ("Iyz [mm⁴]", fmt(sec.Iyz)),
-                ("I1 / I2 [mm⁴]", f"{fmt(sec.I1)} / {fmt(sec.I2)}"),
-                ("α [°]", fmt(sec.alpha)),
-                ("IT (St.Venant) [mm⁴]", fmt(sec.IT)),
-                ("Iω [mm⁶]", fmt(sec.Iw)),
-                (tr("metoda IT/Iω"), tr("FEM (přesné)") if getattr(sec, "fem_used", False) else tr("scanline")),
-                ("Wy_top / Wy_bot [mm³]", f"{fmt(sec.Wy_top)} / {fmt(sec.Wy_bot)}"),
-                ("Wb,y = Iy/iy [mm³]", fmt(getattr(sec, "Wb_y", 0))),
-                ("Wb,z = Iz/iz [mm³]", fmt(getattr(sec, "Wb_z", 0))),
-                ("Wt = IT/it [mm³]", fmt(getattr(sec, "Wb_t", 0))),
-                ("Wel,y / Wpl,y [mm³]", f"{fmt(getattr(sec,'Wel_y',0))} / {fmt(getattr(sec,'Wpl_y',0))}"),
-                ("α_pl,y (souč. plasticity)", fmt(getattr(sec, "alpha_pl", 1.0))),
-                ("iy / iz [mm]", f"{fmt(sec.iy)} / {fmt(sec.iz)}"),
-                (tr("střed smyku z_SC [mm]"), fmt(sec.z_SC)),
-                (tr("κ (Timoshenko)"), fmt(sec.kappa)),
-                ("A_sz [mm²]", fmt(sec.Asz)),
-            ]
-        else:
-            rows = [(tr("neplatný průřez"), "")]
-        self._fill(self.tbl_props, rows)
-        self._fill(self.tbl_stress, prows or [(tr("(stiskněte Spočítat)"), "")])
-
-    def set_analysis(self, result, state, margins):
-        """VVÚ extrémy + MS – po výpočtu."""
-        vrows = []
-        if result and result.is_stable and result.points:
-            from ..analysis import curve_points
-            pts = curve_points(result)
-            N = [p.N for p in pts]
-            V = [p.V for p in pts]
-            M = [p.M for p in pts]
-            Mk = [p.Mk for p in pts]
-            w = [p.w for p in pts]
-            vrows += [
-                ("N max/min [N]", f"{fmt(max(N))} / {fmt(min(N))}"),
-                ("V max/min [N]", f"{fmt(max(V))} / {fmt(min(V))}"),
-                ("M max/min [N·mm]", f"{fmt(max(M))} / {fmt(min(M))}"),
-                ("Mk max/min [N·mm]", f"{fmt(max(Mk))} / {fmt(min(Mk))}"),
-                ("w max/min [mm]", f"{fmt(max(w))} / {fmt(min(w))}"),
-            ]
-            if getattr(state, "torsion_theory", "saint-venant") == "vlasov":
-                B = [getattr(p, "B", 0.0) for p in pts]
-                Tsv = [getattr(p, "T_sv", p.Mk) for p in pts]
-                Tw = [getattr(p, "T_w", 0.0) for p in pts]
-                beta = [getattr(p, "warping_rate", 0.0) for p in pts]
-                vrows += [
-                    ("Tsv max/min [N·mm]", f"{fmt(max(Tsv))} / {fmt(min(Tsv))}"),
-                    ("Tω max/min [N·mm]", f"{fmt(max(Tw))} / {fmt(min(Tw))}"),
-                    ("B max/min [N·mm²]", f"{fmt(max(B))} / {fmt(min(B))}"),
-                    ("θ' max/min [1/mm]", f"{fmt(max(beta))} / {fmt(min(beta))}"),
-                ]
-            for i, rc in enumerate(result.reactions):
-                vrows.append((f"{tr('Reakce')} {i+1} (x={rc.x:.0f}) Rz [N]", fmt(rc.Rz)))
-                if getattr(state, "torsion_theory", "saint-venant") == "vlasov":
-                    vrows.append((f"{tr('Reakce')} {i+1} B [N·mm²]",
-                                  fmt(getattr(rc, "B_warping", 0.0))))
-        arows = []
-        if margins:
-            crit = min(margins, key=lambda m: m.RF)
-            arows += [
-                ("σ max (normál.) [MPa]", fmt(max(m.sigma_max for m in margins))),
-                ("τ max (smyk) [MPa]", fmt(max(m.tau_max for m in margins))),
-                ("σ_red max (von Mises) [MPa]", fmt(max(m.mises_max for m in margins))),
-                (tr("v kritickém řezu (RF_min):"), ""),
-                ("  σ / τ / σ_red [MPa]",
-                 f"{fmt(crit.sigma_max)} / {fmt(crit.tau_max)} / {fmt(crit.mises_max)}"),
-                ("  RF_min", f"{fmt(crit.RF)} ({crit.critical}) @ x={crit.x:.0f}"),
-                ("  RF_yield / RF_ult", f"{fmt(crit.RF_yield)} / {fmt(crit.RF_ultimate)}"),
-            ]
-            if crit.RF_local_buckling is not None:
-                arows.append(("  RF_local buckling",
-                              f"{fmt(crit.RF_local_buckling)} ({tr(crit.critical_wall)})"))
-            if crit.RF_crippling is not None:
-                arows.append(("  RF_crippling", fmt(crit.RF_crippling)))
-        self._fill(self.tbl_vvu, vrows or [(tr("(stiskněte Spočítat)"), "")])
-        self._fill(self.tbl_assess, arows or [(tr("(stiskněte Spočítat)"), "")])
-
-    def clear_analysis(self):
-        self._fill(self.tbl_vvu, [(tr("(stiskněte Spočítat)"), "")])
-        self._fill(self.tbl_assess, [(tr("(stiskněte Spočítat)"), "")])
 
 
 class ReportPanel(QWidget):
@@ -2403,6 +2201,9 @@ class ReportPanel(QWidget):
         self._peaks_attr = None      # nový výsledek → reset cyklu špiček
         ok = bool(result and getattr(result, "is_stable", False) and result.points)
         self._set_enabled(ok)
+        if result is None:
+            self._info(tr("Spusťte výpočet (Spočítat) a zvolte řez."))
+            return
         if not ok:
             self._info(tr("Výsledek není k dispozici (nosník nestabilní?)."))
             return
@@ -2473,10 +2274,10 @@ class ReportPanel(QWidget):
 
         def force(attr):
             """Hodnota VVÚ; na rozhraní se skokem „vlevo / vpravo“."""
-            values = [fmt(d[attr]) for d in ds]
+            values = [shown(d[attr]) for d in ds]
             return values[0] if len(set(values)) == 1 else " / ".join(values)
 
-        head = f"— {tr('Řez')} x = {fmt(d0['x'])} mm —"
+        head = f"— {tr('Řez')} x = {shown(d0['x'])} mm —"
         if note:
             head += f"   ({note})"
         rows = [
@@ -2486,19 +2287,19 @@ class ReportPanel(QWidget):
             ("V [N]", force("V")),
             ("M [N·mm]", force("M")),
             ("Mk [N·mm]", force("Mk")),
-            ("w (průhyb) [mm]", fmt(d0["w"])),
-            ("φ (ohyb. pootočení) [°]", fmt(d0["phi"] * deg)),
-            ("θ (torzní pootočení) [°]", fmt(d0["theta"] * deg)),
+            ("w (průhyb) [mm]", shown(d0["w"])),
+            ("φ (ohyb. pootočení) [°]", shown(d0["phi"] * deg)),
+            ("θ (torzní pootočení) [°]", shown(d0["theta"] * deg)),
         ]
         if getattr(self._state, "torsion_theory", "saint-venant") == "vlasov":
             rows[6:6] = [
-                ("Tsv [N·mm]", fmt(d0["T_sv"])),
-                ("Tω [N·mm]", fmt(d0["T_w"])),
-                ("B [N·mm²]", fmt(d0["B"])),
-                ("θ' (deplanace) [1/mm]", fmt(d0["warping_rate"])),
+                ("Tsv [N·mm]", shown(d0["T_sv"])),
+                ("Tω [N·mm]", shown(d0["T_w"])),
+                ("B [N·mm²]", shown(d0["B"])),
+                ("θ' (deplanace) [1/mm]", shown(d0["warping_rate"])),
             ]
         if abs(d0.get("u", 0.0)) > 1e-9:       # osově zatížený prut
-            rows.insert(5, (tr("u (osový posun) [mm]"), fmt(d0["u"])))
+            rows.insert(5, (tr("u (osový posun) [mm]"), shown(d0["u"])))
         # na rozhraní úseků: blok průřez/napětí/RF pro každý přiléhající úsek
         for d in ds:
             sec = d["section"]; mat = d["material"]
@@ -2510,37 +2311,37 @@ class ReportPanel(QWidget):
             if sec is not None and getattr(sec, "valid", False):
                 rows += [
                     (tr("typ"), str(getattr(sec, "section_type", "?"))),
-                    ("A [mm²]", fmt(sec.A)),
-                    ("Iy [mm⁴]", fmt(sec.Iy)),
-                    ("IT [mm⁴]", fmt(sec.IT)),
-                    ("Iω [mm⁶]", fmt(sec.Iw)),
+                    ("A [mm²]", shown(sec.A)),
+                    ("Iy [mm⁴]", shown(sec.Iy)),
+                    ("IT [mm⁴]", shown(sec.IT)),
+                    ("Iω [mm⁶]", shown(sec.Iw)),
                 ]
             if mat is not None:
                 rows.append((tr("materiál"), getattr(mat, "name", "?")))
             rows += [
-                ("σ max [MPa]", fmt(d["sigma_max"])),
-                ("τ max [MPa]", fmt(d["tau_max"])),
-                ("σ_red (von Mises) [MPa]", fmt(d["mises_max"])),
-                ("RF_yield / RF_ult", f"{fmt(d['RF_yield'])} / {fmt(d['RF_ultimate'])}"),
+                ("σ max [MPa]", shown(d["sigma_max"])),
+                ("τ max [MPa]", shown(d["tau_max"])),
+                ("σ_red (von Mises) [MPa]", shown(d["mises_max"])),
+                ("RF_yield / RF_ult", f"{shown(d['RF_yield'])} / {shown(d['RF_ultimate'])}"),
             ]
             if d.get("RF_local_buckling") is not None:
                 rows.append(("RF_local buckling",
-                             f"{fmt(d['RF_local_buckling'])} ({tr(d.get('critical_wall', ''))})"))
+                             f"{shown(d['RF_local_buckling'])} ({tr(d.get('critical_wall', ''))})"))
             if d.get("RF_crippling") is not None:
-                rows.append(("RF_crippling", fmt(d["RF_crippling"])))
+                rows.append(("RF_crippling", shown(d["RF_crippling"])))
             if d.get("local_stability_note"):
                 rows.append((tr("Lokální stabilita"), tr(d["local_stability_note"])))
-            rows.append(("RF", f"{fmt(d['RF'])}  ({d['critical']})"))
+            rows.append(("RF", f"{shown(d['RF'])}  ({d['critical']})"))
             if d.get("materials"):        # složený PID → rozpad per materiál
                 rows.append((tr("  — per materiál (σ / τ / σ_red) —"), ""))
                 if d.get("b1_fallback"):
                     rows.append((tr("  ⚠ FEM pole selhalo – jen normálové σ (τ=0)!"), ""))
                 for mm in d["materials"]:
                     rows.append((f"  {mm['material']} [MPa]",
-                                 f"{fmt(mm.get('sigma_max', 0))} / {fmt(mm.get('tau_max', 0))}"
-                                 f" / {fmt(mm.get('mises_max', mm.get('sigma_max', 0)))}"))
+                                 f"{shown(mm.get('sigma_max', 0))} / {shown(mm.get('tau_max', 0))}"
+                                 f" / {shown(mm.get('mises_max', mm.get('sigma_max', 0)))}"))
                     rows.append((f"  {mm['material']}: RF_y / RF_u",
-                                 f"{fmt(mm.get('RF_yield', 0))} / {fmt(mm.get('RF_ultimate', 0))}"))
+                                 f"{shown(mm.get('RF_yield', 0))} / {shown(mm.get('RF_ultimate', 0))}"))
         self.table.setRowCount(0)
         for name, val in rows:
             r = self.table.rowCount()

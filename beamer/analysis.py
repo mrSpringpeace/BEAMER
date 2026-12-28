@@ -8,7 +8,7 @@ posouzení MS podél nosníku je tak ~1000× rychlejší než opakovaný scanlin
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, fields, replace
 from typing import Optional
 
 import numpy as np
@@ -123,6 +123,15 @@ def build_influence(section: CrossSection, n=60) -> StressInfluence:
                             shear_field=getattr(section, "shear_field", None),
                             warping_field=getattr(section, "warping_field", None),
                             A_si=A_si, IT_mm4=float(getattr(section, "IT", 0.0) or 0.0))
+
+
+def section_influence(section: CrossSection, n=60) -> StressInfluence:
+    """build_influence s pamětí u průřezu: hotový průřez se už nemění a příprava
+    trvá kolem sekundy, kterou by jinak stál každý výběr místa na nosníku."""
+    cache = section.__dict__.setdefault("_influence", {})
+    if n not in cache:
+        cache[n] = build_influence(section, n=n)
+    return cache[n]
 
 
 def exact_stress_field(infl: StressInfluence, N, V, M, Mk, Mz=0.0, Vy=0.0,
@@ -317,7 +326,7 @@ def stress_profile(section: CrossSection, N, V, M, Mk, n=160, Mz=0.0,
                    warping=False, tau_exact=False) -> StressProfile:
     """Detailní průběh napětí po výšce (pro diagram). Výstup MPa.
     Používá rychlé vlivové koeficienty (vektorizováno)."""
-    infl = build_influence(section, n=n)
+    infl = section_influence(section, n=n)
     My = M/1e3
     Mk_nm = Mk/1e3
     sigma_pa = N*infl.c_sN + My*infl.c_sM
@@ -398,7 +407,7 @@ def stress_profile(section: CrossSection, N, V, M, Mk, n=160, Mz=0.0,
 
 def max_stresses(section: CrossSection, N, V, M, Mk, n=60):
     """Maximální |σ|, |τ|, σ_red v průřezu (MPa). Kompat. wrapper."""
-    infl = build_influence(section, n=n)
+    infl = section_influence(section, n=n)
     return max_stresses_fast(infl, N, V, M, Mk)
 
 
@@ -412,6 +421,16 @@ _JUMP_GROUPS = (("N", "V", "V_y"), ("M", "M_z", "Mk", "T_sv", "T_w"), ("B",))
 _JUMP_REL_TOL = 1e-6
 
 
+def _jump_scales(pts):
+    return [max(abs(getattr(p, a, 0.0)) for p in pts for a in group)
+            for group in _JUMP_GROUPS]
+
+
+def _is_jump(left, right, scales):
+    return any(abs(getattr(left, a, 0.0) - getattr(right, a, 0.0)) > _JUMP_REL_TOL * scale
+               for group, scale in zip(_JUMP_GROUPS, scales) for a in group)
+
+
 def curve_points(result):
     """Body průběhů VVÚ včetně OBOU břehů skoku (v místě skoku dva body se
     stejným x, zleva doprava). `result.points` drží na společném uzlu jen konec
@@ -420,15 +439,13 @@ def curve_points(result):
     elements = getattr(result, "elements", None) or []
     if not pts or len(elements) < 2:
         return pts
-    scales = [max(abs(getattr(p, a, 0.0)) for p in pts for a in group)
-              for group in _JUMP_GROUPS]
+    scales = _jump_scales(pts)
     right_of = {}
     for prev, cur in zip(elements, elements[1:]):
         if not prev.get("points") or not cur.get("points"):
             continue
         left, right = prev["points"][-1], cur["points"][0]
-        if any(abs(getattr(left, a, 0.0) - getattr(right, a, 0.0)) > _JUMP_REL_TOL * scale
-               for group, scale in zip(_JUMP_GROUPS, scales) for a in group):
+        if _is_jump(left, right, scales):
             right_of[id(left)] = right
     if not right_of:
         return pts
@@ -652,7 +669,7 @@ def reserves_along_beam(result, state, n_stations=120, progress=None):
             # bez resolveru nemáme definici k přestavbě → přesný režim by tiše
             # spadl zpět na konzervativní; ať je to alespoň explicitní
             tau_exact = False
-        base_infl = (build_influence(section, n=60)
+        base_infl = (section_influence(section, n=60)
                      if getattr(section, "strength_available", True) else None)
         base_alpha = alpha_pl_for(section)
         def data_at(x):
@@ -671,7 +688,7 @@ def reserves_along_beam(result, state, n_stations=120, progress=None):
             mat = resolver.material_at(x)
             key = (id(cs), id(mat))
             if key not in seen:
-                infl = (build_influence(cs, n=_RESERVE_SAMPLES)
+                infl = (section_influence(cs, n=_RESERVE_SAMPLES)
                         if getattr(cs, "strength_available", True) else None)
                 seen[key] = (infl, alpha_pl_for(cs), mat)
             return seen[key]
@@ -825,6 +842,48 @@ def assess_reserve_station(result, state, reserve):
     return d
 
 
+def station_sides(result, state, x):
+    """Posouzení v místě x po stranách: jeden dict, na skoku VVÚ nebo na rozhraní
+    úseků dva (zleva doprava). Klíče jako values_at_x_multi. RF je stejné jako
+    v reserves_along_beam (týž bod, průřez i vzorkování)."""
+    if result is None or not getattr(result, "is_stable", False) or not result.points:
+        return []
+    from .sections_along import normalized_segments, segment_at
+    x = max(result.points[0].x, min(result.points[-1].x, float(x)))
+    touching = [e for e in getattr(result, "elements", None) or []
+                if e.get("points") and e["xe"] > e["xs"]
+                and e["xs"] - 1e-6 <= x <= e["xe"] + 1e-6]
+    if not touching:
+        return values_at_x_multi(result, state, x)
+    segs = normalized_segments(state)
+    stations = []
+    for e in touching:
+        first, last, pts = float(e["xs"]), float(e["xe"]), e["points"]
+        eps = min(0.25*(last - first), max(2e-6, 1e-8*(last - first)))
+        if abs(x - first) <= 1e-6:
+            p, x_eval = pts[0], first + eps
+        elif abs(x - last) <= 1e-6:
+            p, x_eval = pts[-1], last - eps
+        else:
+            xs = [q.x for q in pts]
+            p = replace(pts[0], **{f.name: float(np.interp(x, xs, [getattr(q, f.name) for q in pts]))
+                                   for f in fields(pts[0])})
+            x_eval = x
+        stations.append((p, x_eval, segs.index(segment_at(state, x_eval))))
+    if len(stations) == 2:
+        (left, _, seg_l), (right, _, seg_r) = stations
+        if seg_l == seg_r and not _is_jump(left, right, _jump_scales(result.points)):
+            stations.pop()
+    names = ("vlevo", "vpravo") if len(stations) == 2 else ("",)
+    out = []
+    for (p, x_eval, seg_index), side in zip(stations, names):
+        d = assess_reserve_station(result, state, ReserveResult(
+            p.x, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, "", point=p, x_eval=x_eval))
+        d.update(seg_index=seg_index, seg_side=side)
+        out.append(d)
+    return out
+
+
 def _assess(section, mat, state, N, V, M, Mk, seg=None, Mz=0.0, dT=0.0,
             Vy=0.0, dT_grad=0.0, B=0.0, T_sv=None, T_w=0.0, samples=80):
     """Napětí (σ/τ/σ_red) a rezervní faktory pro daný průřez+materiál a VVÚ.
@@ -863,7 +922,7 @@ def _assess(section, mat, state, N, V, M, Mk, seg=None, Mz=0.0, dT=0.0,
     z_sg = z_tu = 0.0
     combine = getattr(state, "sigma_red_mode", "exact") == "combined"
     if section is not None and getattr(section, "valid", False):
-        infl = build_influence(section, n=samples)
+        infl = section_influence(section, n=samples)
         sg, tu, mz = max_stresses_fast(
             infl, N, V, M, Mk, Mz=Mz, combine=combine, Vy=Vy,
             tau_exact=(getattr(state, "tau_mode", "conservative") == "exact"),
@@ -916,11 +975,21 @@ def _assess(section, mat, state, N, V, M, Mk, seg=None, Mz=0.0, dT=0.0,
     }
 
 
+def _local_points(result, x):
+    """Body pro interpolaci v x: jen z prvku, ve kterém x leží (v uzlu z levého).
+    Celý průběh má v místě skoku jen levý břeh, takže interpolace přes něj by
+    těsně za silou vrátila směs obou stran."""
+    for e in getattr(result, "elements", None) or []:
+        if e.get("points") and float(e["xs"]) <= x <= float(e["xe"]):
+            return e["points"]
+    return result.points
+
+
 def _interp_forces(result, x):
     """(x_clamp, N, V, M, Mk, w, phi, theta) lineárně interpolované v poloze x."""
-    pts = result.points
+    x = max(result.points[0].x, min(result.points[-1].x, float(x)))
+    pts = _local_points(result, x)
     xs = [p.x for p in pts]
-    x = max(xs[0], min(xs[-1], float(x)))
 
     def interp(attr):
         return float(np.interp(x, xs, [getattr(p, attr) for p in pts]))
@@ -936,6 +1005,7 @@ def values_at_x(result, state, x):
     if result is None or not getattr(result, "is_stable", False) or not result.points:
         return None
     x, N, V, M, Mk, w, phi, theta = _interp_forces(result, x)
+    pts = _local_points(result, x)
     resolver = getattr(result, "resolver", None)
     from .sections_along import segment_at
     seg = segment_at(state, x)
@@ -945,28 +1015,28 @@ def values_at_x(result, state, x):
     else:
         section = result.section
         mat = state.material()
-    Mz = float(np.interp(x, [p.x for p in result.points],
-                         [getattr(p, "M_z", 0.0) for p in result.points]))
-    Vy = float(np.interp(x, [p.x for p in result.points],
-                         [getattr(p, "V_y", 0.0) for p in result.points]))
-    v_y = float(np.interp(x, [p.x for p in result.points],
-                          [getattr(p, "v", 0.0) for p in result.points]))
-    phi_z = float(np.interp(x, [p.x for p in result.points],
-                            [getattr(p, "phi_z", 0.0) for p in result.points]))
-    u_ax = float(np.interp(x, [p.x for p in result.points],
-                           [getattr(p, "u", 0.0) for p in result.points]))
-    B = float(np.interp(x, [p.x for p in result.points],
-                        [getattr(p, "B", 0.0) for p in result.points]))
+    Mz = float(np.interp(x, [p.x for p in pts],
+                         [getattr(p, "M_z", 0.0) for p in pts]))
+    Vy = float(np.interp(x, [p.x for p in pts],
+                         [getattr(p, "V_y", 0.0) for p in pts]))
+    v_y = float(np.interp(x, [p.x for p in pts],
+                          [getattr(p, "v", 0.0) for p in pts]))
+    phi_z = float(np.interp(x, [p.x for p in pts],
+                            [getattr(p, "phi_z", 0.0) for p in pts]))
+    u_ax = float(np.interp(x, [p.x for p in pts],
+                           [getattr(p, "u", 0.0) for p in pts]))
+    B = float(np.interp(x, [p.x for p in pts],
+                        [getattr(p, "B", 0.0) for p in pts]))
     vlasov = getattr(state, "torsion_theory", "saint-venant") == "vlasov"
     T_sv = float(np.interp(
-        x, [p.x for p in result.points],
-        [getattr(p, "T_sv", p.Mk) if vlasov else p.Mk for p in result.points],
+        x, [p.x for p in pts],
+        [getattr(p, "T_sv", p.Mk) if vlasov else p.Mk for p in pts],
     ))
-    T_w = float(np.interp(x, [p.x for p in result.points],
-                          [getattr(p, "T_w", 0.0) for p in result.points]))
+    T_w = float(np.interp(x, [p.x for p in pts],
+                          [getattr(p, "T_w", 0.0) for p in pts]))
     warp_rate = float(np.interp(
-        x, [p.x for p in result.points],
-        [getattr(p, "warping_rate", 0.0) for p in result.points],
+        x, [p.x for p in pts],
+        [getattr(p, "warping_rate", 0.0) for p in pts],
     ))
     d = {"x": x, "N": N, "V": V, "V_y": Vy, "M": M, "M_z": Mz,
          "Mk": Mk, "w": w, "v": v_y, "u": u_ax, "phi": phi, "phi_z": phi_z,
@@ -989,28 +1059,29 @@ def values_at_x_multi(result, state, x, tol=1e-3):
                                  material_for_segment, normalized_segments)
     from .section import build_section
     x, N, V, M, Mk, w, phi, theta = _interp_forces(result, x)
-    Mz = float(np.interp(x, [p.x for p in result.points],
-                         [getattr(p, "M_z", 0.0) for p in result.points]))
-    Vy = float(np.interp(x, [p.x for p in result.points],
-                         [getattr(p, "V_y", 0.0) for p in result.points]))
-    v_y = float(np.interp(x, [p.x for p in result.points],
-                          [getattr(p, "v", 0.0) for p in result.points]))
-    phi_z = float(np.interp(x, [p.x for p in result.points],
-                            [getattr(p, "phi_z", 0.0) for p in result.points]))
-    u_ax = float(np.interp(x, [p.x for p in result.points],
-                           [getattr(p, "u", 0.0) for p in result.points]))
-    B = float(np.interp(x, [p.x for p in result.points],
-                        [getattr(p, "B", 0.0) for p in result.points]))
+    pts = _local_points(result, x)
+    Mz = float(np.interp(x, [p.x for p in pts],
+                         [getattr(p, "M_z", 0.0) for p in pts]))
+    Vy = float(np.interp(x, [p.x for p in pts],
+                         [getattr(p, "V_y", 0.0) for p in pts]))
+    v_y = float(np.interp(x, [p.x for p in pts],
+                          [getattr(p, "v", 0.0) for p in pts]))
+    phi_z = float(np.interp(x, [p.x for p in pts],
+                            [getattr(p, "phi_z", 0.0) for p in pts]))
+    u_ax = float(np.interp(x, [p.x for p in pts],
+                           [getattr(p, "u", 0.0) for p in pts]))
+    B = float(np.interp(x, [p.x for p in pts],
+                        [getattr(p, "B", 0.0) for p in pts]))
     vlasov = getattr(state, "torsion_theory", "saint-venant") == "vlasov"
     T_sv = float(np.interp(
-        x, [p.x for p in result.points],
-        [getattr(p, "T_sv", p.Mk) if vlasov else p.Mk for p in result.points],
+        x, [p.x for p in pts],
+        [getattr(p, "T_sv", p.Mk) if vlasov else p.Mk for p in pts],
     ))
-    T_w = float(np.interp(x, [p.x for p in result.points],
-                          [getattr(p, "T_w", 0.0) for p in result.points]))
+    T_w = float(np.interp(x, [p.x for p in pts],
+                          [getattr(p, "T_w", 0.0) for p in pts]))
     warp_rate = float(np.interp(
-        x, [p.x for p in result.points],
-        [getattr(p, "warping_rate", 0.0) for p in result.points],
+        x, [p.x for p in pts],
+        [getattr(p, "warping_rate", 0.0) for p in pts],
     ))
     base = {"x": x, "N": N, "V": V, "V_y": Vy, "M": M, "M_z": Mz,
             "Mk": Mk, "w": w, "v": v_y, "u": u_ax, "phi": phi, "phi_z": phi_z,
