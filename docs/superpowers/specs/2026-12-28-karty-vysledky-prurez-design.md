@@ -97,43 +97,27 @@ Při shodném RF rozhodne vyšší σ_red, potom menší x. Ruční x má přesn
   do jedné buňky.
 - Vedle označení myší je i tlačítko Kopírovat vše.
 
-## Co se nejdřív musí opravit ve výpočtu pro zobrazení
+## Opravy čísel jsou hotové zvlášť
 
-Nalezeno čtením kódu, zatím **neověřeno výpočtem**. Ke každému patří test,
-který chybu nejdřív ukáže.
-
-1. **RF na kartě Průřez vynechává Mz a Vy, u složených průřezů i teplotu**
-   (`main_window.py`, `_render_selected_part`, obě volání `_assess`). Graf RF
-   s nimi počítá. Karta tak může ukázat příznivější RF.
-2. **Skoky:** `result.points` drží na společném uzlu jen levou stranu. Extrém V
-   těsně vpravo od síly nebo podpory se proto může lišit od skutečného. Hodnoty
-   se vezmou z konců prvků (`result.elements`), jak to už dělá výpočet RF.
-3. **Rozhraní úseků:** oba sousední úseky dnes přebírají horší hodnotu z rozhraní
-   (`critical_per_part`). Každý úsek má dostat RF ze své strany.
-
-Doplnit chybějící vstupy nestačí. Graf RF a karta Průřez vzorkují průřez různě
-hustě (50 a 80 bodů), takže by se hodnoty dál drobně lišily. Obě mají brát RF
-z jednoho výpočtu.
-
-Solver se nemění. Změní se jen to, která jeho hodnota se zobrazí.
-
-**K rozhodnutí:** stejné extrémy a RF úseků tiskne i protokol a DOCX. Doporučuju
-opravit je i tam, jinak by karta a protokol ukazovaly různá čísla. Vzhled
-protokolu zůstane, u dotčených úloh se změní hodnoty.
+Chybná zobrazená čísla (RF na kartě Průřez, extrémy u skoků, RF, vzpěr a tlak
+s ohybem na rozhraní úseků) opravuje větev `beam-file-extension`, i v protokolu
+a DOCX. Nejsou součástí tohoto návrhu; ten mění jen vzhled a ovládání a může
+vyjít samostatně. Nové karty mají brát hodnoty ze stejných funkcí:
+`curve_points` (průběhy s oběma břehy skoku), `critical_per_part`,
+`assess_reserve_station` a `values_at_x_multi`.
 
 ## Opatrné nasazení
 
 | Krok | Co uživatel pozná | Co zůstává |
 |---|---|---|
-| 1. Oprava zobrazených hodnot | RF na kartě Průřez souhlasí s grafem RF | celé rozložení |
-| 2. Nový obsah obou karet a kopírování | přehled místo hledání | Celý protokol, karta Report |
-| 3. Klikání do grafů a společné x | kliknu a vidím VVÚ i průřez | karta Report |
-| 4. Odebrání karty Report | jedno místo místo dvou | jen když kroky 2 a 3 umí vše, co ona |
+| 1. Nový obsah obou karet a kopírování | přehled místo hledání | Celý protokol, karta Report |
+| 2. Klikání do grafů a společné x | kliknu a vidím VVÚ i průřez | karta Report |
+| 3. Odebrání karty Report | jedno místo místo dvou | jen když kroky 1 a 2 umí vše, co ona |
 
 - Každý krok je samostatné vydání. Další začne, až na předchozím nejsou potíže.
-- Kde se může změnit číslo (krok 1), napíše changelog, u jakých úloh a proč.
+- Čísla se v žádném kroku nemění.
 - Formát projektů ani vzhled exportů se nemění. Test porovná
-  protokol před změnou a po ní; lišit se smějí jen hodnoty opravené v kroku 1.
+  protokol před změnou a po ní; nesmí se lišit v ničem.
 - Po změně vstupů se staré hodnoty na kartách zneplatní, dokud neproběhne přepočet.
 - Ověření: celá sada testů, čeština i angličtina, světlý i tmavý vzhled,
   měřítko Windows 100, 150, 200 a 300 %, vložení do českého i anglického Excelu.
