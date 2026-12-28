@@ -82,8 +82,8 @@ class SettingsDialog(QDialog):
         self.mark_cb.addItem(tr("Čárka (1,5)"), True)
         self.mark_cb.setCurrentIndex(int(bool(SETTINGS.decimal_comma)))
         self.mark_cb.setToolTip(tr(
-            "Platí v programu a v kopírovaném textu. Soubory (protokoly, CSV, obrázky) "
-            "mají vždy tečku. Do polí jde napsat obojí."))
+            "Platí v programu, v kopírovaném textu i v uložených protokolech a obrázcích. "
+            "CSV má vždy tečku. Do polí jde napsat obojí."))
         self.mark_cb.currentIndexChanged.connect(self._on_mark)
         f.addRow(tr("Desetinný oddělovač"), self.mark_cb)
 

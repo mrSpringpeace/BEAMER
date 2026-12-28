@@ -24,6 +24,13 @@ def _has_sharp_reentrant(state):
         pass
     return False
 
+def names_in(state) -> list:
+    """Názvy, které zadal uživatel; tečka v nich není desetinná (ocel „1.4301")."""
+    return [item.name for group in (
+        state.materials, state.sections, state.properties, state.loads, state.load_cases,
+        state.load_combinations, state.control_points) for item in group]
+
+
 def build_report(state, result, margins, include_envelope=False) -> str:
     """`include_envelope=True` doplní obálkové sekce a vzpěr přes obálku N.
     Počítá obálku přes VŠECHNY kombinace (n×solve+reserves,

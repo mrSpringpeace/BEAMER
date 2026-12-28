@@ -1,4 +1,4 @@
-"""Volba desetinné tečky / čárky: platí v programu a ve schránce, ne v souborech."""
+"""Volba desetinné tečky / čárky: platí všude kromě CSV."""
 import json
 import os
 import re
@@ -61,7 +61,7 @@ def test_default_is_point(monkeypatch, tmp_path):
     assert settings._load().decimal_comma is True
 
 
-def test_numbers_follow_choice_and_files_do_not(monkeypatch):
+def test_numbers_follow_choice_and_fmt_does_not(monkeypatch):
     assert (shown(1234.5), rt.num(-1e-9), rt.pos(12.5)) == ("1234,50", "0,00", "12,5")
     assert fmt(1234.5) == "1234.50"
     monkeypatch.setattr(SETTINGS, "decimal_comma", False)
@@ -141,18 +141,37 @@ def test_switch_updates_open_window(window, monkeypatch):
     assert window.result is not None and window._input_revision == revision
 
 
-def test_exported_protocol_and_pictures_keep_point(window, monkeypatch, tmp_path):
+def _export(window, monkeypatch, path, method):
     from beamer.gui import main_window as mw
-    path = tmp_path / "p.txt"
     monkeypatch.setattr(mw.QFileDialog, "getSaveFileName", lambda *a, **k: (str(path), ""))
     monkeypatch.setattr(window, "_results_are_current", lambda: True)
-    window.export_report()
-    assert ".00 MPa" in path.read_text(encoding="utf-8")
-    seen = []
-    monkeypatch.setattr(window.beam_canvas.fig, "savefig",
-                        lambda *a, **k: seen.append(SETTINGS.decimal_comma))
-    window.export_png()
-    assert seen == [False] and SETTINGS.decimal_comma is True
+    getattr(window, method)()
+
+
+@pytest.mark.parametrize("use_comma", [True, False])
+def test_saved_text_report_follows_choice(window, monkeypatch, tmp_path, use_comma):
+    monkeypatch.setattr(SETTINGS, "decimal_comma", use_comma)
+    _export(window, monkeypatch, tmp_path / "p.txt", "export_report")
+    text = (tmp_path / "p.txt").read_text(encoding="utf-8")
+    assert "Ocel 1.4301" in text
+    assert bool(re.search(r"\d,\d\d MPa", text)) is use_comma
+    assert bool(re.search(r"\d\.\d\d MPa", text)) is not use_comma
+
+
+@pytest.mark.parametrize("use_comma", [True, False])
+def test_saved_docx_follows_choice_and_keeps_pictures(window, monkeypatch, tmp_path, use_comma):
+    docx = pytest.importorskip("docx")
+    monkeypatch.setattr(SETTINGS, "decimal_comma", use_comma)
+    window._current_file = "nosnik 1.2.beam"
+    _export(window, monkeypatch, tmp_path / "p.docx", "export_report_docx")
+    doc = docx.Document(str(tmp_path / "p.docx"))
+    cells = [c.text for t in doc.tables for row in t.rows for c in row.cells]
+    text = "\n".join([p.text for p in doc.paragraphs] + cells)
+    assert "nosnik 1.2.beam" in text and "Ocel 1.4301" in text
+    text = text.replace("nosnik 1.2.beam", "").replace("Ocel 1.4301", "")
+    assert bool(re.search(r"\d,\d", text)) is use_comma
+    assert bool(re.search(r"\d\.\d", text)) is not use_comma
+    assert len(doc.inline_shapes) >= 3
 
 
 def test_combination_table_copy_uses_comma_and_csv_point(window, monkeypatch, tmp_path):

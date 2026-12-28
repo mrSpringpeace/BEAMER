@@ -1,8 +1,6 @@
 """Hlavní okno aplikace BEAMER."""
 from __future__ import annotations
 
-from contextlib import contextmanager
-
 import os
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QAction, QKeySequence, QShortcut, QIcon, QPixmap
@@ -809,17 +807,14 @@ class MainWindow(QMainWindow):
         """Přegeneruje celý protokol (karta Výsledky) z aktuálního výsledku.
         Volá se po výpočtu i při změně kontrolních bodů (bez přepočtu)."""
         try:
-            from ..report import build_report
+            from ..report import build_report, names_in
             header = ""
             name = self._active_combo_name()
             if name:
                 header = tr("Zobrazená kombinace: ") + name + "\n" + ("─" * 40) + "\n"
-            st = self.state
-            names = [item.name for group in (
-                st.materials, st.sections, st.properties, st.loads, st.load_cases,
-                st.load_combinations, st.control_points) for item in group]
             self.overview_panel.set_protocol(
-                local(header + build_report(st, self.result, self.reserves), names))
+                local(header + build_report(self.state, self.result, self.reserves),
+                      names_in(self.state)))
         except Exception:
             pass
 
@@ -1085,33 +1080,14 @@ class MainWindow(QMainWindow):
         if not path:
             return
         self._remember(path)
-        from ..report import build_report
+        from ..report import build_report, names_in
         try:
             with open(path, "w", encoding="utf-8") as f:
-                f.write(build_report(self.state, self.result, self.reserves,
-                                     include_envelope=True))
+                f.write(local(build_report(self.state, self.result, self.reserves,
+                                           include_envelope=True), names_in(self.state)))
             self.statusBar().showMessage(tr("Protokol uložen: ") + path)
         except Exception as e:
             QMessageBox.critical(self, tr("Chyba"), tr("Nelze exportovat: ") + str(e))
-
-    @contextmanager
-    def _charts_with_point(self):
-        """Grafy do souborů mají desetinnou tečku i při čárce v programu."""
-        if not SETTINGS.decimal_comma:
-            yield
-            return
-
-        def plot():
-            self._plot_schema(self.result)
-            self.beam_canvas.plot(self.state, self.result)
-            self.margin_canvas.plot(self.reserves)
-        SETTINGS.decimal_comma = False
-        try:
-            plot()
-            yield
-        finally:
-            SETTINGS.decimal_comma = True
-            plot()
 
     def export_report_docx(self):
         if not self._results_are_current():
@@ -1123,31 +1099,30 @@ class MainWindow(QMainWindow):
         self._remember(path)
         import io
         images = {}
-        with self._charts_with_point():
-            for key, canvas in (("schema", self.schema_canvas),
-                                ("vvu", self.beam_canvas),
-                                ("margin", self.margin_canvas)):
-                try:
-                    buf = io.BytesIO()
-                    canvas.fig.savefig(buf, format="png", dpi=130, bbox_inches="tight")
-                    images[key] = buf.getvalue()
-                except Exception:
-                    pass
-            # tvar vybočení (fáze 2) – vykreslí se jen když je co (tlak → vlastní tvar)
+        for key, canvas in (("schema", self.schema_canvas),
+                            ("vvu", self.beam_canvas),
+                            ("margin", self.margin_canvas)):
             try:
-                from ..analysis import buckling_eigen_check
-                from ..gui.plots import draw_buckling_mode
-                from matplotlib.figure import Figure
-                be = buckling_eigen_check(self.state, self.result)
-                if be is not None:
-                    fig = Figure(figsize=(6, 2.2)); ax = fig.add_subplot(111)
-                    draw_buckling_mode(ax, self.state, be)
-                    fig.subplots_adjust(left=0.04, right=0.98, top=0.82, bottom=0.24)
-                    buf = io.BytesIO()
-                    fig.savefig(buf, format="png", dpi=130, bbox_inches="tight")
-                    images["buckling"] = buf.getvalue()
+                buf = io.BytesIO()
+                canvas.fig.savefig(buf, format="png", dpi=130, bbox_inches="tight")
+                images[key] = buf.getvalue()
             except Exception:
                 pass
+        # tvar vybočení (fáze 2) – vykreslí se jen když je co (tlak → vlastní tvar)
+        try:
+            from ..analysis import buckling_eigen_check
+            from ..gui.plots import draw_buckling_mode
+            from matplotlib.figure import Figure
+            be = buckling_eigen_check(self.state, self.result)
+            if be is not None:
+                fig = Figure(figsize=(6, 2.2)); ax = fig.add_subplot(111)
+                draw_buckling_mode(ax, self.state, be)
+                fig.subplots_adjust(left=0.04, right=0.98, top=0.82, bottom=0.24)
+                buf = io.BytesIO()
+                fig.savefig(buf, format="png", dpi=130, bbox_inches="tight")
+                images["buckling"] = buf.getvalue()
+        except Exception:
+            pass
         try:
             from ..report_docx import build_docx
             build_docx(self.state, self.result, self.reserves, path, images=images,
@@ -1163,8 +1138,7 @@ class MainWindow(QMainWindow):
         if not path:
             return
         self._remember(path)
-        with self._charts_with_point():
-            self.beam_canvas.fig.savefig(path, dpi=150)
+        self.beam_canvas.fig.savefig(path, dpi=150)
         self.statusBar().showMessage(tr("Obrázek uložen: ") + path)
 
     def export_csv(self):

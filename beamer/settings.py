@@ -20,7 +20,7 @@ class Settings:
     language: str = "en"            # "cs" | "en"
     number_format: str = "fixed"    # "fixed" | "scientific"
     decimals: int = 2               # počet desetinných míst
-    decimal_comma: bool = False     # čárka v programu a ve schránce; soubory mají vždy tečku
+    decimal_comma: bool = False     # desetinná čárka; CSV má vždy tečku
     vvu_combined: bool = False      # VVÚ v jednom grafu
     vvu_show_deform: bool = True    # ve sloučeném VVÚ zobrazit průhyb a pootočení
     schema_show_loads: bool = True      # zobrazit zatížení ve schématu
@@ -98,7 +98,7 @@ _POINT = re.compile(r"(?<=\d)\.(?=\d)")
 
 
 def local(text: str, names=()) -> str:
-    """Text s čísly pro obrazovku a schránku: desetinná čárka, je-li zvolená
+    """Text s čísly pro uživatele (ne do CSV): desetinná čárka, je-li zvolená
     v Nastavení. `names` jsou názvy, které se nemění (ocel „1.4301")."""
     if not SETTINGS.decimal_comma:
         return text
@@ -111,5 +111,5 @@ def local(text: str, names=()) -> str:
 
 
 def shown(x) -> str:
-    """Číslo podle Nastavení pro obrazovku a schránku. Do souborů patří `fmt`."""
+    """Číslo podle Nastavení i s oddělovačem. Do CSV patří `fmt`."""
     return local(fmt(x))
