@@ -2,7 +2,7 @@
 
 Version format: **X.XX**
 
-## Unreleased
+## 1.46
 
 - **Results tab** opens with an overview: reactions, extremes of internal
   forces, values at a chosen x (both sides of a force jump) and the governing
