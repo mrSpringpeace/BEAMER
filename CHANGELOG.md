@@ -2,7 +2,7 @@
 
 Version format: **X.XX**
 
-## Unreleased
+## 1.47
 
 - **Key places tab** replaces the Report tab: the critical section, peaks of
   M, V and Mk, supports, segment boundaries and control points are listed side
