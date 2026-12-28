@@ -100,7 +100,7 @@ Při shodném RF rozhodne vyšší σ_red, potom menší x. Ruční x má přesn
 ## Opravy čísel jsou hotové zvlášť
 
 Chybná zobrazená čísla (RF na kartě Průřez, extrémy u skoků, RF, vzpěr a tlak
-s ohybem na rozhraní úseků) opravuje větev `beam-file-extension`, i v protokolu
+s ohybem na rozhraní úseků) opravila verze 1.45, i v protokolu
 a DOCX. Nejsou součástí tohoto návrhu; ten mění jen vzhled a ovládání a může
 vyjít samostatně. Nové karty mají brát hodnoty ze stejných funkcí:
 `curve_points` (průběhy s oběma břehy skoku), `critical_per_part`,
