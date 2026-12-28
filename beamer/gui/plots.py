@@ -11,7 +11,7 @@ from matplotlib.figure import Figure
 from matplotlib.path import Path as MplPath
 from matplotlib.patches import PathPatch, Circle, Annulus
 
-from ..analysis import stress_profile
+from ..analysis import curve_points, stress_profile
 from ..i18n import tr
 from ..settings import SETTINGS, fmt
 
@@ -700,7 +700,7 @@ class BeamDiagramCanvas(MplCanvas):
             ax.axis("off")
             self.draw()
             return
-        pts = result.points
+        pts = curve_points(result)       # skoky s oběma břehy
         x = np.array([p.x for p in pts])
         d = dict(N=np.array([p.N for p in pts]), V=np.array([p.V for p in pts]),
                  M=np.array([p.M for p in pts]), Mk=np.array([p.Mk for p in pts]),

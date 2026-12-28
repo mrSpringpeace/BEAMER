@@ -118,7 +118,8 @@ def build_docx(state, result, margins, path, images=None, project_name=""):
 
     # ── 3 Vnitřní účinky + reakce ──
     if result and result.is_stable and result.points:
-        P = result.points
+        from .analysis import curve_points
+        P = curve_points(result)
         doc.add_heading(tr("3  Vnitřní účinky (extrémy) a reakce"), 1)
         t = _tbl(doc, [tr("veličina"), tr("min"), tr("max"), tr("jednotka")])
         quantities = [("N", "N"), ("V", "N"), ("V_y", "N"),

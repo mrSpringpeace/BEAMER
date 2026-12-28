@@ -2279,11 +2279,13 @@ class ResultsPanel(QWidget):
         """VVÚ extrémy + MS – po výpočtu."""
         vrows = []
         if result and result.is_stable and result.points:
-            N = [p.N for p in result.points]
-            V = [p.V for p in result.points]
-            M = [p.M for p in result.points]
-            Mk = [p.Mk for p in result.points]
-            w = [p.w for p in result.points]
+            from ..analysis import curve_points
+            pts = curve_points(result)
+            N = [p.N for p in pts]
+            V = [p.V for p in pts]
+            M = [p.M for p in pts]
+            Mk = [p.Mk for p in pts]
+            w = [p.w for p in pts]
             vrows += [
                 ("N max/min [N]", f"{fmt(max(N))} / {fmt(min(N))}"),
                 ("V max/min [N]", f"{fmt(max(V))} / {fmt(min(V))}"),
@@ -2292,10 +2294,10 @@ class ResultsPanel(QWidget):
                 ("w max/min [mm]", f"{fmt(max(w))} / {fmt(min(w))}"),
             ]
             if getattr(state, "torsion_theory", "saint-venant") == "vlasov":
-                B = [getattr(p, "B", 0.0) for p in result.points]
-                Tsv = [getattr(p, "T_sv", p.Mk) for p in result.points]
-                Tw = [getattr(p, "T_w", 0.0) for p in result.points]
-                beta = [getattr(p, "warping_rate", 0.0) for p in result.points]
+                B = [getattr(p, "B", 0.0) for p in pts]
+                Tsv = [getattr(p, "T_sv", p.Mk) for p in pts]
+                Tw = [getattr(p, "T_w", 0.0) for p in pts]
+                beta = [getattr(p, "warping_rate", 0.0) for p in pts]
                 vrows += [
                     ("Tsv max/min [N·mm]", f"{fmt(max(Tsv))} / {fmt(min(Tsv))}"),
                     ("Tω max/min [N·mm]", f"{fmt(max(Tw))} / {fmt(min(Tw))}"),
@@ -2468,16 +2470,22 @@ class ReportPanel(QWidget):
             return
         d0 = ds[0]
         deg = 180.0 / math.pi
+
+        def force(attr):
+            """Hodnota VVÚ; na rozhraní se skokem „vlevo / vpravo“."""
+            values = [fmt(d[attr]) for d in ds]
+            return values[0] if len(set(values)) == 1 else " / ".join(values)
+
         head = f"— {tr('Řez')} x = {fmt(d0['x'])} mm —"
         if note:
             head += f"   ({note})"
         rows = [
             (head, ""),
             (tr("— Vnitřní účinky —"), ""),
-            ("N [N]", fmt(d0["N"])),
-            ("V [N]", fmt(d0["V"])),
-            ("M [N·mm]", fmt(d0["M"])),
-            ("Mk [N·mm]", fmt(d0["Mk"])),
+            ("N [N]", force("N")),
+            ("V [N]", force("V")),
+            ("M [N·mm]", force("M")),
+            ("Mk [N·mm]", force("Mk")),
             ("w (průhyb) [mm]", fmt(d0["w"])),
             ("φ (ohyb. pootočení) [°]", fmt(d0["phi"] * deg)),
             ("θ (torzní pootočení) [°]", fmt(d0["theta"] * deg)),

@@ -873,93 +873,38 @@ class MainWindow(QMainWindow):
         data = self.part_sel.currentData()
         if (self.result and self.result.is_stable and self.result.points
                 and resolver is not None and data is not None):
+            from ..analysis import assess_reserve_station, values_at_x_multi
+            crit = None
+            seg_i = None
             if data[0] == "cp":
                 xq = float(data[1])
                 seg_i = data[2] if len(data) > 2 else None
                 title = f"— {tr('Kontrolní bod')} x={xq:.0f} —"
                 if seg_i is not None:
-                    from ..sections_along import (normalized_segments,
-                                                  def_for_segment)
-                    from ..section import build_section
-                    all_segs = normalized_segments(self.state)
-                    if 0 <= seg_i < len(all_segs):
-                        sg = all_segs[seg_i]
-                        title = f"— {tr('Kontrolní bod')} x={xq:.0f} · {tr('Úsek')} {seg_i+1} —"
-                        try:
-                            from ..sections_along import material_for_segment
-                            from ..analysis import _assess
-                            exact = (getattr(self.state, "tau_mode", "conservative") == "exact"
-                                     or getattr(self.state, "torsion_theory",
-                                                "saint-venant") == "vlasov")
-                            sec_forced = build_section(
-                                def_for_segment(self.state, sg, xq), exact=exact,
-                            )
-                            pcrit = min(self.result.points, key=lambda p: abs(p.x - xq))
-                            mat = material_for_segment(self.state, sg)
-                            assess = _assess(
-                                sec_forced, mat, self.state,
-                                pcrit.N, pcrit.V, pcrit.M, pcrit.Mk, seg=sg,
-                                B=getattr(pcrit, "B", 0.0),
-                                T_sv=getattr(pcrit, "T_sv", pcrit.Mk),
-                                T_w=getattr(pcrit, "T_w", 0.0),
-                            )
-                            self.section_canvas.plot(sec_forced)
-                            self.stress_canvas.plot(
-                                 sec_forced, pcrit.N, pcrit.V, pcrit.M, pcrit.Mk,
-                                 Vy=getattr(pcrit, "V_y", 0.0),
-                                 Mz=getattr(pcrit, "M_z", 0.0),
-                                 B=getattr(pcrit, "B", 0.0),
-                                 T_sv=getattr(pcrit, "T_sv", pcrit.Mk),
-                                 T_w=getattr(pcrit, "T_w", 0.0),
-                                 warping=(getattr(self.state, "torsion_theory",
-                                                  "saint-venant") == "vlasov"),
-                                 tau_exact=(getattr(self.state, "tau_mode",
-                                                    "conservative") == "exact"),
-                             )
-                            self.results_panel.set_section(sec_forced, title, assess)
-                            return
-                        except Exception:
-                            pass
+                    title = (f"— {tr('Kontrolní bod')} x={xq:.0f} · "
+                             f"{tr('Úsek')} {seg_i+1} —")
             else:
                 cp = self._parts_crit[min(data[1], len(self._parts_crit)-1)] if self._parts_crit else None
                 crit = cp.get("crit") if cp else None
                 xq = crit.x if crit else (cp["x1"]+cp["x2"])/2 if cp else self.state.length/2
                 title = (f"— {tr('Úsek')} {cp['idx']+1} · {tr('kritický řez')} x={xq:.0f} —"
                          if cp else "")
-            pcrit = min(self.result.points, key=lambda p: abs(p.x - xq))
-            try:
-                sec_crit = resolver.at(pcrit.x)
-            except Exception:
-                sec_crit = sec
-            # posouzení PRO TENTO řez (sedí s grafem i vybraným úsekem)
-            assess = None
-            try:
-                from ..analysis import _assess
-                from ..sections_along import segment_at
-                mat = resolver.material_at(pcrit.x)
-                assess = _assess(
-                    sec_crit, mat, self.state,
-                    pcrit.N, pcrit.V, pcrit.M, pcrit.Mk,
-                    seg=segment_at(self.state, pcrit.x),
-                    B=getattr(pcrit, "B", 0.0),
-                    T_sv=getattr(pcrit, "T_sv", pcrit.Mk),
-                    T_w=getattr(pcrit, "T_w", 0.0),
-                )
-            except Exception:
-                pass
-            self.section_canvas.plot(sec_crit)
+            # Tabulka i průběhy napětí berou VVÚ, průřez a RF z jednoho posouzení
+            # (stejného jako graf RF, resp. karta Report a protokol).
+            if crit is not None:
+                d = assess_reserve_station(self.result, self.state, crit)
+            else:
+                sides = values_at_x_multi(self.result, self.state, xq)
+                d = next((v for v in sides if v["seg_index"] == seg_i), sides[0])
+            self.section_canvas.plot(d["section"])
             self.stress_canvas.plot(
-                sec_crit, pcrit.N, pcrit.V, pcrit.M, pcrit.Mk,
-                Vy=getattr(pcrit, "V_y", 0.0),
-                Mz=getattr(pcrit, "M_z", 0.0),
-                B=getattr(pcrit, "B", 0.0),
-                T_sv=getattr(pcrit, "T_sv", pcrit.Mk),
-                T_w=getattr(pcrit, "T_w", 0.0),
+                d["section"], d["N"], d["V"], d["M"], d["Mk"],
+                Vy=d["V_y"], Mz=d["M_z"], B=d["B"], T_sv=d["T_sv"], T_w=d["T_w"],
                 warping=(getattr(self.state, "torsion_theory",
                                  "saint-venant") == "vlasov"),
                 tau_exact=(getattr(self.state, "tau_mode", "conservative") == "exact"),
             )
-            self.results_panel.set_section(sec_crit, title, assess)
+            self.results_panel.set_section(d["section"], title, d)
         else:
             self.section_canvas.plot(sec)
             self.stress_canvas.plot(sec, 0, 0, 0, 0)

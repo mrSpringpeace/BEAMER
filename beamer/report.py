@@ -69,7 +69,7 @@ def build_report(state, result, margins, include_envelope=False) -> str:
     # ── úseky: materiál, průřez, kritický RF ──
     from .sections_along import normalized_segments
     from .section import build_section
-    from .analysis import critical_per_part
+    from .analysis import critical_per_part, curve_points
     from .sections_along import eff_defs, material_for_segment
     segs = normalized_segments(state)
     parts_crit = critical_per_part(state, margins) if margins else [None]*len(segs)
@@ -116,19 +116,20 @@ def build_report(state, result, margins, include_envelope=False) -> str:
         L.append("")
 
     if result and result.is_stable and result.points:
-        N = [p.N for p in result.points]
-        V = [p.V for p in result.points]
-        Vy = [getattr(p, "V_y", 0.0) for p in result.points]
-        M = [p.M for p in result.points]
-        Mz = [getattr(p, "M_z", 0.0) for p in result.points]
-        Mk = [p.Mk for p in result.points]
-        B = [getattr(p, "B", 0.0) for p in result.points]
-        Tsv = [getattr(p, "T_sv", p.Mk) for p in result.points]
-        Tw = [getattr(p, "T_w", 0.0) for p in result.points]
-        beta = [getattr(p, "warping_rate", 0.0) for p in result.points]
-        w = [p.w for p in result.points]
-        v = [getattr(p, "v", 0.0) for p in result.points]
-        u = [getattr(p, "u", 0.0) for p in result.points]
+        pts = curve_points(result)       # včetně obou břehů skoku
+        N = [p.N for p in pts]
+        V = [p.V for p in pts]
+        Vy = [getattr(p, "V_y", 0.0) for p in pts]
+        M = [p.M for p in pts]
+        Mz = [getattr(p, "M_z", 0.0) for p in pts]
+        Mk = [p.Mk for p in pts]
+        B = [getattr(p, "B", 0.0) for p in pts]
+        Tsv = [getattr(p, "T_sv", p.Mk) for p in pts]
+        Tw = [getattr(p, "T_w", 0.0) for p in pts]
+        beta = [getattr(p, "warping_rate", 0.0) for p in pts]
+        w = [p.w for p in pts]
+        v = [getattr(p, "v", 0.0) for p in pts]
+        u = [getattr(p, "u", 0.0) for p in pts]
         L.append(tr("VNITŘNÍ ÚČINKY (extrémy)"))
         L.append(f"  N : {fmt(min(N))} … {fmt(max(N))} N")
         L.append(f"  V : {fmt(min(V))} … {fmt(max(V))} N")
@@ -177,8 +178,8 @@ def build_report(state, result, margins, include_envelope=False) -> str:
             # α_pl v ŘÍDICÍM řezu: uživatel jinak nevidí, proč se zapnutí
             # neprojevilo (uplatní se jen v ultimate a klesá se smykem)
             try:
-                from .analysis import values_at_x
-                dv = values_at_x(result, state, crit.x)
+                from .analysis import assess_reserve_station
+                dv = assess_reserve_station(result, state, crit)
                 a_nom = dv.get("alpha_pl", 1.0)
                 a_eff = dv.get("alpha_pl_eff", 1.0)
                 L.append(tr("  α_pl v řídicím řezu: zadaná %s, uplatněná %s")
@@ -296,6 +297,14 @@ def build_report(state, result, margins, include_envelope=False) -> str:
             L.append(f"     N={fmt(d0['N'])} N  V={fmt(d0['V'])} N  Vy={fmt(d0['V_y'])} N  "
                      f"M={fmt(d0['M'])} N·mm  Mz={fmt(d0['M_z'])} N·mm  "
                      f"Mk={fmt(d0['Mk'])} N·mm  w={fmt(d0['w'])} mm  v={fmt(d0['v'])} mm")
+            # skok na rozhraní úseků: řádek výše platí vlevo, doplň pravý břeh
+            forces = ("N", "V", "V_y", "M", "M_z", "Mk")
+            if any(fmt(d[a]) != fmt(d0[a]) for d in ds[1:] for a in forces):
+                d1 = ds[1]
+                L.append(f"     [{tr(d1['seg_side'])}] N={fmt(d1['N'])} N  "
+                         f"V={fmt(d1['V'])} N  Vy={fmt(d1['V_y'])} N  "
+                         f"M={fmt(d1['M'])} N·mm  Mz={fmt(d1['M_z'])} N·mm  "
+                         f"Mk={fmt(d1['Mk'])} N·mm")
             if getattr(state, "torsion_theory", "saint-venant") == "vlasov":
                 L.append(f"     Tsv={fmt(d0['T_sv'])} N·mm  Tω={fmt(d0['T_w'])} N·mm  "
                          f"B={fmt(d0['B'])} N·mm²  θ'={fmt(d0['warping_rate'])} 1/mm")

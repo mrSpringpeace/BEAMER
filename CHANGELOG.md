@@ -8,6 +8,22 @@ Version format: **X.XX**
   still human-readable JSON; "Save as" also offers `.json`, and existing
   `.json` projects open as before. Saving an open `.json` project keeps writing
   to that same file.
+- **Corrected displayed values.** The solver, the RF plot, the overall minimum
+  RF and the project format are unchanged; the numbers below may differ from
+  1.44 in the app, the text report and the DOCX report:
+  - Section tab: the stresses and RF now include horizontal bending and shear
+    (M_z, V_y) and temperature, and come from the governing side of a force
+    jump. The tab could show a higher (unsafe) RF than the RF plot.
+  - Beams with several segments: at a shared boundary each segment is assessed
+    with its own section and its own internal forces. Previously a segment
+    could be given the RF of its weaker neighbour.
+  - Segment buckling and beam-column interaction no longer take the axial force
+    from the neighbouring segment, so an unloaded segment is not listed as
+    compressed.
+  - Extremes of internal forces (results table, diagrams, load case table,
+    envelope, reports) include the value just to the right of a point load or
+    support. Previously the maximum could be missed by a small amount.
+  - Control points on a segment boundary show the forces on both sides.
 
 ## 1.44
 

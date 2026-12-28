@@ -406,6 +406,59 @@ def max_stresses(section: CrossSection, N, V, M, Mk, n=60):
 #  POSOUZENÍ MS PODÉL NOSNÍKU
 # ═══════════════════════════════════════════════════════════
 
+# Skupiny veličin se stejnou jednotkou: šum jedné nulové složky se tak poměřuje
+# velikostí ostatních a nevydává se za skok.
+_JUMP_GROUPS = (("N", "V", "V_y"), ("M", "M_z", "Mk", "T_sv", "T_w"), ("B",))
+_JUMP_REL_TOL = 1e-6
+
+
+def curve_points(result):
+    """Body průběhů VVÚ včetně OBOU břehů skoku (v místě skoku dva body se
+    stejným x, zleva doprava). `result.points` drží na společném uzlu jen konec
+    levého prvku, takže extrém těsně za silou či podporou by z něj chyběl."""
+    pts = result.points
+    elements = getattr(result, "elements", None) or []
+    if not pts or len(elements) < 2:
+        return pts
+    scales = [max(abs(getattr(p, a, 0.0)) for p in pts for a in group)
+              for group in _JUMP_GROUPS]
+    right_of = {}
+    for prev, cur in zip(elements, elements[1:]):
+        if not prev.get("points") or not cur.get("points"):
+            continue
+        left, right = prev["points"][-1], cur["points"][0]
+        if any(abs(getattr(left, a, 0.0) - getattr(right, a, 0.0)) > _JUMP_REL_TOL * scale
+               for group, scale in zip(_JUMP_GROUPS, scales) for a in group):
+            right_of[id(left)] = right
+    if not right_of:
+        return pts
+    out = []
+    for p in pts:
+        out.append(p)
+        if id(p) in right_of:
+            out.append(right_of[id(p)])
+    return out
+
+
+def _segment_points(result, seg):
+    """Body VVÚ z prvků ležících uvnitř úseku – na jeho hranicích tedy ne hodnota
+    ze sousedního úseku. Hranice úseků jsou vždy uzly sítě."""
+    elements = getattr(result, "elements", None) or []
+    if not elements:
+        return [p for p in result.points if seg.x1 - 1e-6 <= p.x <= seg.x2 + 1e-6]
+    return [p for e in elements if seg.x1 <= (e["xs"] + e["xe"]) / 2.0 <= seg.x2
+            for p in e["points"]]
+
+
+def _point_on_side(result, x, side, tol=1e-3):
+    """Bod prvku přiléhajícího k uzlu x zleva/zprava; None, když tam prvek není."""
+    end, idx = ("xe", -1) if side == "vlevo" else ("xs", 0)
+    for element in getattr(result, "elements", None) or []:
+        if element.get("points") and abs(float(element[end]) - x) <= tol:
+            return element["points"][idx]
+    return None
+
+
 @dataclass
 class ReserveResult:
     x: float
@@ -420,6 +473,11 @@ class ReserveResult:
     RF_crippling: float | None = None
     critical_wall: str = ""
     local_stability_note: str = ""
+    # Odkud hodnota je: VVÚ na správném břehu skoku a poloha těsně uvnitř prvku,
+    # podle které se volí průřez a materiál.
+    point: object = None
+    x_eval: float | None = None
+    other_sides: tuple = ()        # neřídicí výsledky ve stejném x (druhý břeh)
 
 
 def _include_local_stability(section, mat, seg, state, N, M, Mz, B,
@@ -547,6 +605,9 @@ def _thermal_at(state, x, factors=None):
     return v, vg
 
 
+_RESERVE_SAMPLES = 50    # vzorkování průřezu při posouzení podél nosníku
+
+
 def reserves_along_beam(result, state, n_stations=120, progress=None):
     """Posouzení RF (reserve factor) podél nosníku – zatížení = početní (ultimate).
     RF_yield = Re/σ_red, RF_ultimate = Rm/σ_red. `progress(frac)` callback 0..1.
@@ -610,7 +671,7 @@ def reserves_along_beam(result, state, n_stations=120, progress=None):
             mat = resolver.material_at(x)
             key = (id(cs), id(mat))
             if key not in seen:
-                infl = (build_influence(cs, n=50)
+                infl = (build_influence(cs, n=_RESERVE_SAMPLES)
                         if getattr(cs, "strength_available", True) else None)
                 seen[key] = (infl, alpha_pl_for(cs), mat)
             return seen[key]
@@ -682,7 +743,7 @@ def reserves_along_beam(result, state, n_stations=120, progress=None):
             if ca is not None:
                 out.append(ReserveResult(p.x, ca["sigma_max"], ca["tau_max"], ca["mises_max"],
                                          ca["RF_yield"], ca["RF_ultimate"], ca["RF"],
-                                         ca["critical"]))
+                                         ca["critical"], point=p, x_eval=x_eval))
                 continue
         infl, alpha, mat = data_at(x_eval)
         if infl is None:
@@ -719,7 +780,7 @@ def reserves_along_beam(result, state, n_stations=120, progress=None):
         out.append(ReserveResult(
             p.x, sg, tu, mz, RF_y, RF_u, RF, crit,
             local.RF_local_buckling, local.RF_crippling,
-            local.critical_wall, local.note,
+            local.critical_wall, local.note, point=p, x_eval=x_eval,
         ))
         if progress and i % 10 == 0:
             progress(0.5 + 0.5*i/max(len(scan_samples), 1))
@@ -727,17 +788,45 @@ def reserves_along_beam(result, state, n_stations=120, progress=None):
         progress(1.0)
     # Na diskontinuitě mohou existovat dva výsledky se stejným x. Pro veřejné
     # pole ponecháme řídicí stranu, aby x zůstalo striktně rostoucí pro obálky.
-    governing = {}
+    # Druhá strana se nezahazuje: na rozhraní úseků patří sousednímu úseku.
+    stations = {}
     for item in out:
-        key = round(float(item.x), 9)
-        previous = governing.get(key)
-        if previous is None or (item.RF, -item.mises_max) < (previous.RF, -previous.mises_max):
-            governing[key] = item
-    return [governing[key] for key in sorted(governing)]
+        stations.setdefault(round(float(item.x), 9), []).append(item)
+    governing = []
+    for key in sorted(stations):
+        items = sorted(stations[key], key=lambda r: (r.RF, -r.mises_max))
+        items[0].other_sides = tuple(items[1:])
+        governing.append(items[0])
+    return governing
+
+
+def assess_reserve_station(result, state, reserve):
+    """Podrobné posouzení řezu, ze kterého pochází `reserve`: stejné VVÚ, strana
+    skoku, průřez, teplota i hustota vzorkování jako v reserves_along_beam, takže
+    RF souhlasí s grafem RF. Vrací dict jako values_at_x."""
+    p, x = reserve.point, reserve.x_eval
+    if p is None or x is None:
+        return values_at_x(result, state, reserve.x)
+    from .sections_along import segment_at
+    resolver = getattr(result, "resolver", None)
+    section = resolver.at(x) if resolver is not None else result.section
+    mat = resolver.material_at(x) if resolver is not None else state.material()
+    vlasov = getattr(state, "torsion_theory", "saint-venant") == "vlasov"
+    T_sv = p.T_sv if vlasov else p.Mk
+    dT, dT_grad = _thermal_at(state, x, getattr(result, "factors", None))
+    d = {"x": reserve.x, "N": p.N, "V": p.V, "V_y": p.V_y, "M": p.M, "M_z": p.M_z,
+         "Mk": p.Mk, "w": p.w, "v": p.v, "u": p.u, "phi": p.phi, "phi_z": p.phi_z,
+         "theta": p.theta, "warping_rate": p.warping_rate, "B": p.B,
+         "T_sv": T_sv, "T_w": p.T_w}
+    d.update(_assess(section, mat, state, p.N, p.V, p.M, p.Mk,
+                     seg=segment_at(state, x), Mz=p.M_z, dT=dT, dT_grad=dT_grad,
+                     Vy=p.V_y, B=p.B, T_sv=T_sv, T_w=p.T_w,
+                     samples=_RESERVE_SAMPLES if resolver is not None else 60))
+    return d
 
 
 def _assess(section, mat, state, N, V, M, Mk, seg=None, Mz=0.0, dT=0.0,
-            Vy=0.0, dT_grad=0.0, B=0.0, T_sv=None, T_w=0.0):
+            Vy=0.0, dT_grad=0.0, B=0.0, T_sv=None, T_w=0.0, samples=80):
     """Napětí (σ/τ/σ_red) a rezervní faktory pro daný průřez+materiál a VVÚ.
     Vrací dílčí dict (bez x/VVÚ). Pro složený PID z různých materiálů (seg s
     property_id) vrátí per-materiálové posouzení (normálové, B1). `Mz` = ohyb
@@ -774,7 +863,7 @@ def _assess(section, mat, state, N, V, M, Mk, seg=None, Mz=0.0, dT=0.0,
     z_sg = z_tu = 0.0
     combine = getattr(state, "sigma_red_mode", "exact") == "combined"
     if section is not None and getattr(section, "valid", False):
-        infl = build_influence(section, n=80)
+        infl = build_influence(section, n=samples)
         sg, tu, mz = max_stresses_fast(
             infl, N, V, M, Mk, Mz=Mz, combine=combine, Vy=Vy,
             tau_exact=(getattr(state, "tau_mode", "conservative") == "exact"),
@@ -892,7 +981,7 @@ def values_at_x(result, state, x):
 
 def values_at_x_multi(result, state, x, tol=1e-3):
     """Jako values_at_x, ale na rozhraní dvou úseků vrátí výsledky z OBOU
-    (stejné VVÚ, různý průřez/materiál → různé napětí a RF). Vrací list dictů;
+    (průřez, materiál i VVÚ z příslušného břehu skoku). Vrací list dictů;
     každý navíc obsahuje 'seg_index' a 'seg_side' ("" | "vlevo" | "vpravo")."""
     if result is None or not getattr(result, "is_stable", False) or not result.points:
         return []
@@ -930,8 +1019,13 @@ def values_at_x_multi(result, state, x, tol=1e-3):
 
     all_segs = normalized_segments(state)
     segs = segments_at(state, x, tol)
+    # rozhraní dvou úseků: každý úsek dostane VVÚ ze svého břehu skoku
+    sides = {}
+    if len(segs) == 2:
+        first, second = sorted(range(2), key=lambda k: segs[k].x1)
+        sides = {first: "vlevo", second: "vpravo"}
     out = []
-    for seg in segs:
+    for k, seg in enumerate(segs):
         try:
             exact = (getattr(state, "tau_mode", "conservative") == "exact"
                      or vlasov)
@@ -940,20 +1034,24 @@ def values_at_x_multi(result, state, x, tol=1e-3):
             section = None
         mat = material_for_segment(state, seg)
         d = dict(base)
-        dtemp, dtemp_grad = _thermal_at(state, x, getattr(result, "factors", None))
-        d.update(_assess(section, mat, state, N, V, M, Mk, seg=seg, Mz=Mz,
-                         dT=dtemp, dT_grad=dtemp_grad, Vy=Vy,
-                         B=B, T_sv=T_sv, T_w=T_w))
+        x_in = x
+        p = _point_on_side(result, x, sides[k]) if k in sides else None
+        if p is not None:
+            d.update({a: float(getattr(p, a)) for a in
+                      ("N", "V", "V_y", "M", "M_z", "Mk", "B", "T_w", "warping_rate")})
+            d["T_sv"] = float(p.T_sv if vlasov else p.Mk)
+            # teplota těsně uvnitř úseku (zatížení může na rozhraní končit)
+            x_in = x + (-1e-6 if sides[k] == "vlevo" else 1e-6)
+        dtemp, dtemp_grad = _thermal_at(state, x_in, getattr(result, "factors", None))
+        d.update(_assess(section, mat, state, d["N"], d["V"], d["M"], d["Mk"],
+                         seg=seg, Mz=d["M_z"], dT=dtemp, dT_grad=dtemp_grad,
+                         Vy=d["V_y"], B=d["B"], T_sv=d["T_sv"], T_w=d["T_w"]))
         try:
             d["seg_index"] = all_segs.index(seg)
         except ValueError:
             d["seg_index"] = 0
-        d["seg_side"] = ""
+        d["seg_side"] = sides.get(k, "")
         out.append(d)
-    if len(out) == 2:                       # rozhraní: označ vlevo/vpravo dle x1
-        order = sorted(range(2), key=lambda k: segs[k].x1)
-        out[order[0]]["seg_side"] = "vlevo"
-        out[order[1]]["seg_side"] = "vpravo"
     return out
 
 
@@ -984,6 +1082,8 @@ class EnvelopeResult:
     Vy_min: Optional[list] = None; Vy_max: Optional[list] = None
     Mz_min: Optional[list] = None; Mz_max: Optional[list] = None
     v_min: Optional[list] = None; v_max: Optional[list] = None
+    # min N těsně vlevo/vpravo od uzlu – vzpěr úseku nesmí převzít N souseda
+    N_min_left: Optional[list] = None; N_min_right: Optional[list] = None
 
 
 def envelope_over_combinations(state, n_stations=120, progress=None):
@@ -1010,26 +1110,49 @@ def envelope_over_combinations(state, n_stations=120, progress=None):
             continue
         n_ok += 1
         xc = np.array([p.x for p in res.points])
+        # druhý břeh skoku ke každému uzlu: pásmo VVÚ musí obsáhnout oba
+        index = {id(p): i for i, p in enumerate(res.points)}
+        other_side = [(index[id(a["points"][-1])], b["points"][0])
+                      for a, b in zip(res.elements, res.elements[1:])
+                      if id(a["points"][-1]) in index]
 
         def col(attr):
             return np.array([getattr(p, attr, 0.0) for p in res.points])
 
+        def bounds(attr):
+            lo = col(attr)
+            hi = lo.copy()
+            for i, p in other_side:
+                value = getattr(p, attr, 0.0)
+                lo[i] = min(lo[i], value)
+                hi[i] = max(hi[i], value)
+            return lo, hi
+
+        N_left = col("N")
+        N_right = N_left.copy()
+        for i, p in other_side:
+            N_right[i] = p.N
+
         if xv is None:
             xv = xc
-            Nmn = col("N").copy(); Nmx = Nmn.copy()
-            Vmn = col("V").copy(); Vmx = Vmn.copy()
-            Mmn = col("M").copy(); Mmx = Mmn.copy()
-            Kmn = col("Mk").copy(); Kmx = Kmn.copy()
+            Nmn, Nmx = bounds("N")
+            Nlmn, Nrmn = N_left, N_right
+            Vmn, Vmx = bounds("V")
+            Mmn, Mmx = bounds("M")
+            Kmn, Kmx = bounds("Mk")
             wmn = col("w").copy(); wmx = wmn.copy()
-            Vymn = col("V_y").copy(); Vymx = Vymn.copy()
-            Mzmn = col("M_z").copy(); Mzmx = Mzmn.copy()
+            Vymn, Vymx = bounds("V_y")
+            Mzmn, Mzmx = bounds("M_z")
             vmn = col("v").copy(); vmx = vmn.copy()
         else:
             def env(mn, mx, attr):
-                y = np.interp(xv, xc, col(attr)) if len(xc) != len(xv) \
-                    or not np.allclose(xc, xv) else col(attr)
-                return np.minimum(mn, y), np.maximum(mx, y)
+                lo, hi = bounds(attr)
+                if len(xc) != len(xv) or not np.allclose(xc, xv):
+                    lo, hi = np.interp(xv, xc, lo), np.interp(xv, xc, hi)
+                return np.minimum(mn, lo), np.maximum(mx, hi)
             Nmn, Nmx = env(Nmn, Nmx, "N")
+            Nlmn = np.minimum(Nlmn, np.interp(xv, xc, N_left))
+            Nrmn = np.minimum(Nrmn, np.interp(xv, xc, N_right))
             Vmn, Vmx = env(Vmn, Vmx, "V")
             Mmn, Mmx = env(Mmn, Mmx, "M")
             Kmn, Kmx = env(Kmn, Kmx, "Mk")
@@ -1072,7 +1195,8 @@ def envelope_over_combinations(state, n_stations=120, progress=None):
         failed_combos=failed,
         Vy_min=list(Vymn), Vy_max=list(Vymx),
         Mz_min=list(Mzmn), Mz_max=list(Mzmx),
-        v_min=list(vmn), v_max=list(vmx))
+        v_min=list(vmn), v_max=list(vmx),
+        N_min_left=list(Nlmn), N_min_right=list(Nrmn))
 
 
 @dataclass
@@ -1108,24 +1232,27 @@ def buckling_check(state, result, env=None):
     from .sections_along import (normalized_segments, def_for_segment,
                                  material_for_segment)
     from .section import build_section
-    pts = result.points
-    env_x = env_N = None
-    if env is not None:
+    env_x = None
+    if env is not None:                          # min N po délce přes kombinace
         env_x = np.asarray(env.xv)
-        env_N = np.asarray(env.N_min)            # min N po délce přes kombinace
+        env_left = np.asarray(env.N_min_left)    # těsně vlevo od uzlu
+        env_right = np.asarray(env.N_min_right)  # těsně vpravo
     rows = []
     for i, seg in enumerate(normalized_segments(state)):
-        if env_N is not None:
-            m = (env_x >= seg.x1 - 1e-6) & (env_x <= seg.x2 + 1e-6)
-            if not m.any():
+        if env_x is not None:
+            # na hranicích jen břeh uvnitř úseku, ne osová síla souseda
+            inner = np.concatenate((
+                env_left[(env_x > seg.x1 + 1e-6) & (env_x <= seg.x2 + 1e-6)],
+                env_right[(env_x >= seg.x1 - 1e-6) & (env_x < seg.x2 - 1e-6)]))
+            if not len(inner):
                 continue
-            N_c = float(env_N[m].min())          # obálkový tlak (přes kombinace)
+            N_c = float(inner.min())             # obálkový tlak (přes kombinace)
         else:
-            seg_pts = [p for p in pts if seg.x1 - 1e-6 <= p.x <= seg.x2 + 1e-6]
+            seg_pts = _segment_points(result, seg)
             if not seg_pts:
                 continue
             N_c = min(p.N for p in seg_pts)      # nejzápornější = největší tlak
-        if N_c >= 0:                             # jen tah → vzpěr neřešíme
+        if N_c >= -1e-6:                         # jen tah → vzpěr neřešíme
             continue
         xm = (seg.x1 + seg.x2) / 2.0
         try:
@@ -1366,16 +1493,15 @@ def beam_column_check(state, result, env=None):
     from .sections_along import (normalized_segments, def_for_segment,
                                  material_for_segment)
     from .section import build_section
-    pts = result.points
     basis = getattr(state, "rf_basis", "min")
     combine = getattr(state, "sigma_red_mode", "exact") == "combined"
     rows = []
     for i, seg in enumerate(normalized_segments(state)):
-        seg_pts = [p for p in pts if seg.x1 - 1e-6 <= p.x <= seg.x2 + 1e-6]
+        seg_pts = _segment_points(result, seg)
         if not seg_pts:
             continue
         N_c = min(p.N for p in seg_pts)          # nejzápornější = největší tlak
-        if N_c >= 0:                             # jen tlak → beam-column neřešíme
+        if N_c >= -1e-6:                         # jen tlak → beam-column neřešíme
             continue
         xm = (seg.x1 + seg.x2) / 2.0
         try:
@@ -1450,7 +1576,7 @@ def load_case_summary(state, factors, label=""):
     if not res.is_stable or not res.points:
         cols.append((tr_("stav"), tr_("NESTABILNÍ")))
         return cols, res
-    P = res.points
+    P = curve_points(res)
 
     def mm(attr):
         vals = [getattr(p, attr, 0.0) for p in P]
@@ -1495,7 +1621,7 @@ def extremum_x(result, attr):
     """x [mm], kde |attr| (např. 'V', 'M', 'Mk') nabývá maxima. None pokud nelze."""
     if result is None or not result.points:
         return None
-    p = max(result.points, key=lambda pt: abs(getattr(pt, attr)))
+    p = max(curve_points(result), key=lambda pt: abs(getattr(pt, attr)))
     return p.x
 
 
@@ -1512,7 +1638,7 @@ def peaks_x(result, attr):
     např. u vetknutého nosníku: 1. špička = moment ve vetknutí, 2. = max na poli."""
     if result is None or not result.points:
         return []
-    pts = result.points
+    pts = curve_points(result)
     xs = [p.x for p in pts]
     av = [abs(getattr(p, attr)) for p in pts]
     n = len(av)
@@ -1540,11 +1666,18 @@ def critical_per_part(state, reserves):
     Materiál a typ průřezu se berou EFEKTIVNĚ (přes PID / knihovní odkaz),
     ne z inline polí úseku – ta jsou u PID úseků jen placeholder."""
     from .sections_along import (normalized_segments, material_for_segment,
-                                 eff_defs, property_by_id)
+                                 eff_defs, property_by_id, segment_at)
     segs = normalized_segments(state)
+    # Na rozhraní patří každá strana svému úseku (podle polohy uvnitř prvku).
+    sided = []
+    for reserve in reserves:
+        for r in (reserve, *reserve.other_sides):
+            owner = segment_at(state, r.x if r.x_eval is None else r.x_eval)
+            sided.append((r, owner.x1, owner.x2))
     out = []
     for i, seg in enumerate(segs):
-        in_seg = [r for r in reserves if seg.x1 - 1e-6 <= r.x <= seg.x2 + 1e-6]
+        in_seg = [r for r, x1, x2 in sided if x1 == seg.x1 and x2 == seg.x2
+                  and seg.x1 - 1e-6 <= r.x <= seg.x2 + 1e-6]
         crit = min(in_seg, key=lambda r: r.RF) if in_seg else None
         mat = material_for_segment(state, seg)
         mat_name = mat.name if mat else "?"
