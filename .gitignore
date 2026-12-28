@@ -24,6 +24,7 @@ settings.json
 *.json
 *.nos
 *.rez
+/TEST/
 
 # ── IDE / editor ────────────────────────────────────────
 .idea/

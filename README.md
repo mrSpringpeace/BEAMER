@@ -130,7 +130,8 @@ python main.py
 ```
 
 On Windows you can also use `BEAMER.bat`, which launches the app without a
-console window.
+console window. It uses the `venv` or `.venv` folder in the project when there is
+one, and tells you what to install if the libraries are missing.
 
 To package BEAMER into a single standalone `.exe`, see
 [BUILD_EXECUTABLE.md](BUILD_EXECUTABLE.md).
