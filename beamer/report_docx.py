@@ -128,7 +128,7 @@ def build_docx(state, result, margins, path, images=None, project_name=""):
 
     # ── 3 Vnitřní účinky + reakce ──
     if result and result.is_stable and result.points:
-        from .analysis import curve_points
+        from .analysis import curve_points, governing_order
         P = curve_points(result)
         doc.add_heading(tr("3  Vnitřní účinky (extrémy) a reakce"), 1)
         t = _tbl(doc, [tr("veličina"), tr("min"), tr("max"), tr("jednotka")])
@@ -158,7 +158,7 @@ def build_docx(state, result, margins, path, images=None, project_name=""):
 
     # ── 4 Posouzení (RF) ──
     if margins:
-        crit = min(margins, key=lambda mm: mm.RF)
+        crit = min(margins, key=governing_order)
         doc.add_heading(tr("4  Posouzení (RF = reserve factor, ≥ 1 vyhovuje)"), 1)
         doc.add_paragraph(
             f"σ_red,max = {fmt(max(mm.mises_max for mm in margins))} MPa    "

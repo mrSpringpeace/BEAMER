@@ -64,10 +64,10 @@ def build_influence(section: CrossSection, n=60) -> StressInfluence:
     A_si = section.A/1e6
     Iy_si = section.Iy/1e12
 
-    z = np.linspace(section.z_bot*0.9999, section.z_top*0.9999, n)
-    c_sM = np.zeros(n)
-    c_tV = np.zeros(n)
-    c_tT = np.zeros(n)
+    z = section.scan_levels(1, n)
+    c_sM = np.zeros(len(z))
+    c_tV = np.zeros(len(z))
+    c_tT = np.zeros(len(z))
     for i, zi in enumerate(z):
         bz_mm = section.width_at(zi)
         if bz_mm < 1e-10:        # dutá zóna
@@ -107,8 +107,8 @@ def build_influence(section: CrossSection, n=60) -> StressInfluence:
         corners = ((yl, zt), (yr, zt), (yl, zb), (yr, zb))
     # Vodorovný smyk Vy: analogický scan po šířce průřezu. Dříve se V_y v RF
     # zcela ignoroval, přestože jej 6-DOF solver počítá.
-    y = np.linspace(section.y_left*0.9999, section.y_right*0.9999, n)
-    c_tVy = np.zeros(n)
+    y = section.scan_levels(0, n)
+    c_tVy = np.zeros(len(y))
     for i, yi in enumerate(y):
         h_mm = section.height_at_y(yi)
         if h_mm < 1e-10:
@@ -134,9 +134,8 @@ def section_influence(section: CrossSection, n=60) -> StressInfluence:
     return cache[n]
 
 
-def exact_stress_field(infl: StressInfluence, N, V, M, Mk, Mz=0.0, Vy=0.0,
-                       B=0.0, T_sv=None, T_w=0.0,
-                       combine_shear_vectors=True):
+def _field_points(infl: StressInfluence, N, V, M, Mk, Mz=0.0, Vy=0.0,
+                  B=0.0, T_sv=None, T_w=0.0, combine_shear_vectors=True):
     """Přesné 2D pole napětí z FEM smykových funkcí (Pilkey Ψ/Φ + torzní ∇ω).
 
     Na rozdíl od konzervativní cesty (Žuravskij + součet velikostí τ) se zde
@@ -147,8 +146,9 @@ def exact_stress_field(infl: StressInfluence, N, V, M, Mk, Mz=0.0, Vy=0.0,
     (u torze se G vykrátí: τ_t = G·θ'·t_tor, θ' = Mk/(G·IT)). Normálové napětí
     se vyhodnotí v týchž bodech plným vzorcem nesymetrického ohybu, takže
     von Mises vzniká ze σ a τ ve STEJNÉM místě – ne ze špiček v různých
-    vláknech. Vrací (σ_max, τ_max, σ_red_max) v MPa, nebo None, není-li pole
-    k dispozici (průřez neprošel FEM)."""
+    vláknech. Vrací (z, σ, τ, σ_red) v těžištích elementů a (z, σ) v uzlech
+    (jen s bimomentem, jinak None), MPa; nebo None, není-li pole k dispozici
+    (průřez neprošel FEM)."""
     sf = infl.shear_field
     if not sf or infl.IT_mm4 <= 0:
         return None
@@ -189,7 +189,7 @@ def exact_stress_field(infl: StressInfluence, N, V, M, Mk, Mz=0.0, Vy=0.0,
         # obrysu vůči síti) → radši spadnout zpět na konzervativní cestu,
         # než vrátit NaN do posouzení
         return None
-    sigma_max = float(np.max(np.abs(sig)))
+    nodes = None
     if wf and Iw > 0.0 and abs(B) > 0.0:
         nc = wf.get("node_coords")
         no = wf.get("node_omega")
@@ -201,9 +201,36 @@ def exact_stress_field(infl: StressInfluence, N, V, M, Mk, Mz=0.0, Vy=0.0,
             elif Iy > 1e-30:
                 sign = sign - M*zn/Iy
             sign = sign + (B/Iw)*no
-            sigma_max = max(sigma_max, float(np.max(np.abs(sign))))
-    return (sigma_max, float(np.max(tau_mag)),
-            float(np.max(mises)))
+            nodes = (zn, sign)
+    return (z, sig, tau_mag, mises), nodes
+
+
+def exact_stress_field(infl: StressInfluence, N, V, M, Mk, **kw):
+    """(σ_max, τ_max, σ_red_max) [MPa] z 2D pole `_field_points`, nebo None."""
+    field = _field_points(infl, N, V, M, Mk, **kw)
+    if field is None:
+        return None
+    (_, sig, tau, mises), nodes = field
+    sigma_max = float(np.max(np.abs(sig)))
+    if nodes is not None:
+        sigma_max = max(sigma_max, float(np.max(np.abs(nodes[1]))))
+    return sigma_max, float(np.max(tau)), float(np.max(mises))
+
+
+def _envelope_over_width(z_grid, z, values, k=12):
+    """Obálka |values| přes šířku průřezu ve výškách z_grid (hodnota se znaménkem).
+    Vedle k nejbližších bodů se každý bod započte i do své nejbližší výšky, aby
+    se špička neztratila tam, kde je bodů v jedné výšce hodně."""
+    z_grid = np.asarray(z_grid)
+    k = min(k, len(z))
+    near = np.argpartition(np.abs(z[None, :] - z_grid[:, None]), k - 1, axis=1)[:, :k]
+    best = np.argmax(np.abs(values[near]), axis=1)
+    out = values[near[np.arange(len(z_grid)), best]].astype(float)
+    own = np.searchsorted((z_grid[1:] + z_grid[:-1])/2.0, z)
+    for i, v in zip(own, values):
+        if abs(v) > abs(out[i]):
+            out[i] = v
+    return out
 
 
 def max_stresses_fast(infl: StressInfluence, N, V, M, Mk, Mz=0.0, combine=False,
@@ -292,23 +319,6 @@ def _maxabs_raw(a):
     return float(np.max(np.abs(a))) if a.size else 0.0
 
 
-def peak_locations(infl: StressInfluence, N, V, M, Mk):
-    """Poloha (z [mm] od těžiště) maxima |σ| a maxima |τ| v řezu – pro popisky,
-    aby bylo zřejmé, že obě špičky obecně vznikají v různých vláknech."""
-    My = M/1e3
-    Mk_nm = Mk/1e3
-    sigma = N*infl.c_sN + My*infl.c_sM
-    tau = V*infl.c_tV + Mk_nm*infl.c_tT
-    z = np.asarray(infl.z_mm)
-
-    def _argabs(a):
-        a = np.where(np.isnan(a), 0.0, np.abs(a))
-        if a.size == 0 or not np.any(a):
-            return 0.0
-        return float(z[int(np.argmax(a))])
-    return _argabs(sigma), _argabs(tau)
-
-
 # ═══════════════════════════════════════════════════════════
 #  DETAILNÍ PROFIL (pro diagram v jednom místě)
 # ═══════════════════════════════════════════════════════════
@@ -361,47 +371,19 @@ def stress_profile(section: CrossSection, N, V, M, Mk, n=160, Mz=0.0,
     tau_pa = np.abs(V*infl.c_tV) + np.abs(Mk_nm*infl.c_tT)
     if infl.c_tVy is not None and abs(Vy) > 0.0:
         tau_pa += _maxabs_raw(Vy*infl.c_tVy)
-    wf = infl.warping_field
-    if warping and wf and float(wf.get("Iw", 0.0)) > 0.0:
-        # Svislý diagram je obálka přes šířku y. Pro každý z bereme nejbližší
-        # FEM uzly (σw) a centroidy elementů (τw); samotné 2D RF vyhodnocení výše
-        # zůstává přesné v původních bodech pole.
-        Iw = float(wf["Iw"])
-        nc = np.asarray(wf["node_coords"])
-        no = np.asarray(wf["node_omega"])
-        Iy = section.Iy; Iz = section.Iz; Iyz = getattr(section, "Iyz", 0.0)
-        den = Iy*Iz-Iyz*Iyz
-        A = section.A
-        sn = np.full(len(nc), N/A if A > 0.0 else 0.0)
-        if den > 1e-30:
-            sn -= ((M*Iz-Mz*Iyz)*nc[:, 1] + (Mz*Iy-M*Iyz)*nc[:, 0])/den
-        elif Iy > 1e-30:
-            sn -= M*nc[:, 1]/Iy
-        sn += (B/Iw)*no
-        k_nodes = min(12, len(nc))
-        for i, zi in enumerate(infl.z_mm):
-            idx = np.argpartition(np.abs(nc[:, 1]-zi), k_nodes-1)[:k_nodes]
-            sigma_pa[i] = sn[idx[np.argmax(np.abs(sn[idx]))]] * 1e6
-
-        sf = infl.shear_field
-        if sf and len(sf["coords"]):
-            sv = Mk if T_sv is None else T_sv
-            parts = [sf["t_vz"]*V, sf["t_vy"]*Vy,
-                     sf["t_tor"]*(sv/infl.IT_mm4), wf["t_w"]*(T_w/Iw)]
-            if tau_exact:
-                tv = sum(parts, np.zeros_like(parts[0]))
-                tm = np.hypot(tv[:, 0], tv[:, 1])
-            else:
-                tm = sum((np.hypot(p[:, 0], p[:, 1]) for p in parts),
-                         np.zeros(len(parts[0])))
-            c = np.asarray(sf["coords"])
-            k_elem = min(12, len(c))
-            for i, zi in enumerate(infl.z_mm):
-                idx = np.argpartition(np.abs(c[:, 1]-zi), k_elem-1)[:k_elem]
-                tau_pa[i] = float(np.max(tm[idx])) * 1e6
     sigma = sigma_pa/1e6
     tau = tau_pa/1e6
     mises = np.sqrt((sigma)**2 + 3*(tau)**2)
+    if tau_exact or warping:
+        # stejné 2D pole jako v posouzení; svislý diagram je jeho obálka přes šířku
+        field = _field_points(infl, N, V, M, Mk, Mz=Mz, Vy=Vy, B=B, T_sv=T_sv,
+                              T_w=T_w, combine_shear_vectors=tau_exact)
+        if field is not None:
+            (z, sig_e, tau_e, mises_e), nodes = field
+            if nodes is not None:
+                sigma = _envelope_over_width(infl.z_mm, *nodes)
+            tau = _envelope_over_width(infl.z_mm, z, tau_e)
+            mises = np.fmax(_envelope_over_width(infl.z_mm, z, mises_e), np.abs(sigma))
     return StressProfile(list(infl.z_mm), list(sigma), list(tau), list(mises))
 
 
@@ -495,6 +477,14 @@ class ReserveResult:
     point: object = None
     x_eval: float | None = None
     other_sides: tuple = ()        # neřídicí výsledky ve stejném x (druhý břeh)
+
+
+def governing_order(r):
+    """Klíč pro výběr řídicího místa z ReserveResult nebo dictu posouzení:
+    nejnižší RF, při shodě (až na zaokrouhlovací šum) vyšší σ_red a τ, menší x."""
+    get = r.get if isinstance(r, dict) else lambda name: getattr(r, name)
+    return (float(f"{get('RF'):.9g}"), -float(f"{get('mises_max') or 0.0:.9g}"),
+            -float(f"{get('tau_max') or 0.0:.9g}"), get("x"))
 
 
 def _include_local_stability(section, mat, seg, state, N, M, Mz, B,
@@ -811,7 +801,7 @@ def reserves_along_beam(result, state, n_stations=120, progress=None):
         stations.setdefault(round(float(item.x), 9), []).append(item)
     governing = []
     for key in sorted(stations):
-        items = sorted(stations[key], key=lambda r: (r.RF, -r.mises_max))
+        items = sorted(stations[key], key=governing_order)
         items[0].other_sides = tuple(items[1:])
         governing.append(items[0])
     return governing
@@ -884,6 +874,16 @@ def station_sides(result, state, x):
     return out
 
 
+def _peak_z(z, values):
+    """Výška, ve které průběh dosahuje největší |hodnoty|; na rovném úseku stejně
+    velkých hodnot ta nejblíž těžišti."""
+    a = np.nan_to_num(np.abs(np.asarray(values, dtype=float)))
+    if not np.any(a):
+        return 0.0
+    peak = np.asarray(z)[a >= a.max()*(1.0 - 1e-9)]
+    return float(peak[np.argmin(np.abs(peak))])
+
+
 def _assess(section, mat, state, N, V, M, Mk, seg=None, Mz=0.0, dT=0.0,
             Vy=0.0, dT_grad=0.0, B=0.0, T_sv=None, T_w=0.0, samples=80):
     """Napětí (σ/τ/σ_red) a rezervní faktory pro daný průřez+materiál a VVÚ.
@@ -929,7 +929,11 @@ def _assess(section, mat, state, N, V, M, Mk, seg=None, Mz=0.0, dT=0.0,
             B=B, T_sv=T_sv, T_w=T_w,
             warping=(getattr(state, "torsion_theory", "saint-venant") == "vlasov"),
         )
-        z_sg, z_tu = peak_locations(infl, N, V, M, Mk)
+        prof = stress_profile(
+            section, N, V, M, Mk, n=samples, Mz=Mz, Vy=Vy, B=B, T_sv=T_sv, T_w=T_w,
+            warping=(getattr(state, "torsion_theory", "saint-venant") == "vlasov"),
+            tau_exact=(getattr(state, "tau_mode", "conservative") == "exact"))
+        z_sg, z_tu = _peak_z(prof.z, prof.sigma), _peak_z(prof.z, prof.tau)
 
     from .section import ALPHA_PL_TABLE
     alpha = 1.0
@@ -1666,7 +1670,7 @@ def load_case_summary(state, factors, label=""):
             cols.append((f"{lbl} min [{unit}]", mn))
     rsv = reserves_along_beam(res, state)
     if rsv:
-        crit = min(rsv, key=lambda r: r.RF)
+        crit = min(rsv, key=governing_order)
         cols.append(("σ_red max [MPa]", max(r.mises_max for r in rsv)))
         cols.append(("RF min", crit.RF))
         cols.append(("x(RFmin) [mm]", crit.x))
@@ -1755,7 +1759,7 @@ def critical_per_part(state, reserves):
     for i, seg in enumerate(segs):
         in_seg = [r for r, x1, x2 in sided if x1 == seg.x1 and x2 == seg.x2
                   and seg.x1 - 1e-6 <= r.x <= seg.x2 + 1e-6]
-        crit = min(in_seg, key=lambda r: r.RF) if in_seg else None
+        crit = min(in_seg, key=governing_order) if in_seg else None
         mat = material_for_segment(state, seg)
         mat_name = mat.name if mat else "?"
         p = property_by_id(state, getattr(seg, "property_id", None))

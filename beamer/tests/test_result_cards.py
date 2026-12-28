@@ -171,12 +171,17 @@ def test_clipboard_gets_plain_text_with_decimal_point(show):
     assert "\u2029" not in data.text()
 
 
-def test_stress_chart_legend_agrees_with_text(show):
-    w = show()
-    row = next(r.split("\t") for r in w.section_panel.text.toPlainText().split("\n")
-               if r.startswith("τ max"))
-    legend = w.section_panel.stress_canvas.fig.axes[1].get_title(loc="left")
-    assert legend.split("\n")[0] == f"max {row[1]}"
+@pytest.mark.parametrize("name", ["planar", "biaxial"])
+def test_stress_chart_legend_contains_every_value_of_text(show, name):
+    w = show(name)
+    rows = {r.split("\t")[0]: r.split("\t") for r in
+            w.section_panel.text.toPlainText().split("\n") if "\t" in r}
+    axes = w.section_panel.stress_canvas.fig.axes
+    for ax, label in zip(axes, ("σ max", "τ max", "σ_red max")):
+        numbers = ax.get_title(loc="left").replace("-", "").split()
+        assert rows[label][1] in numbers
+    # posouzení σ_red při ohybu ve dvou rovinách je horní mez nad průběhem
+    assert ("posouzení" in axes[2].get_title(loc="left")) == (name == "biaxial")
 
 
 def test_ampersand_in_english_tab_title_is_visible(show, monkeypatch):

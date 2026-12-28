@@ -354,7 +354,8 @@ class SectionPanel(QWidget):
                 Vy=d["V_y"], Mz=d["M_z"], B=d["B"], T_sv=d["T_sv"], T_w=d["T_w"],
                 warping=getattr(state, "torsion_theory", "saint-venant") == "vlasov",
                 tau_exact=getattr(state, "tau_mode", "conservative") == "exact",
-                samples=d.get("samples", 160))
+                samples=d.get("samples", 160),
+                assessed=(d["sigma_max"], d["tau_max"], d["mises_max"]))
         else:
             self.stress_canvas.clear_plot(tr("Posouzení není dostupné"))
         self._render_text()

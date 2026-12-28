@@ -1266,9 +1266,11 @@ class StressCanvas(MplCanvas):
         self.draw()
 
     def plot(self, section, N, V, M, Mk, Vy=0.0, Mz=0.0,
-             B=0.0, T_sv=None, T_w=0.0, warping=False, tau_exact=False, samples=160):
-        """`samples` = hustota bodů po výšce; stejná jako v posouzení, jinak by
-        špička v popisku nesouhlasila s hodnotou v textu."""
+             B=0.0, T_sv=None, T_w=0.0, warping=False, tau_exact=False, samples=160,
+             assessed=None):
+        """`samples` = hustota bodů po výšce, stejná jako v posouzení.
+        `assessed` = (σ, τ, σ_red) z posouzení: kde je posouzení konzervativní a
+        průběh jeho hodnoty nedosáhne, vyznačí se čárkovaně i v popisku."""
         self.fig.clear()
         if section is None or not section.valid:
             ax = self.fig.add_subplot(111)
@@ -1290,7 +1292,7 @@ class StressCanvas(MplCanvas):
         data = [("σ [MPa]", sigma, "#1565c0"),
                 ("τ [MPa]", tau, "#2e7d32"),
                 ("σ_red [MPa]", mises, "#c62828")]
-        for ax, (title, arr, color) in zip(axes, data):
+        for ax, (title, arr, color), limit in zip(axes, data, assessed or (None,)*3):
             ax.axvline(0, color="#999", lw=0.8)
             ax.plot(arr, z, color=color, lw=1.5)
             ax.fill_betweenx(z, arr, 0, color=color, alpha=0.15)
@@ -1299,8 +1301,12 @@ class StressCanvas(MplCanvas):
             ax.tick_params(labelsize=7)
             fin = arr[np.isfinite(arr)]
             if fin.size:
-                ax.set_title(f"max {num(float(fin.max()))}\nmin {num(float(fin.min()))}",
-                             fontsize=7, loc="left", color=color)
+                legend = f"max {num(float(fin.max()))}\nmin {num(float(fin.min()))}"
+                peak = float(fin[np.argmax(np.abs(fin))])
+                if limit is not None and abs(limit - abs(peak)) > 1e-3*max(limit, abs(peak)):
+                    ax.axvline(math.copysign(limit, peak), color=color, lw=1.0, ls="--")
+                    legend += f"\n{tr('posouzení')} {num(limit)}"
+                ax.set_title(legend, fontsize=7, loc="left", color=color)
         axes[0].set_ylabel(tr("z [mm od těžiště]"), fontsize=8)
         self.fig.suptitle(f"{tr('Napjatost')}  (M={M:.0f} N·mm, V={V:.0f} N)", fontsize=9)
         self.draw()

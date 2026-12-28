@@ -116,7 +116,7 @@ def test_control_point_uses_chosen_segment():
 def test_tie_prefers_higher_stress_then_smaller_x():
     class R:
         def __init__(self, x, rf, s):
-            self.x, self.RF, self.mises_max = x, rf, s
+            self.x, self.RF, self.mises_max, self.tau_max = x, rf, s, 0.0
     a, b, c = R(5, 1.0, 10), R(9, 1.0, 20), R(7, 1.0, 20)
     assert rt.governing([a, b, c]) is c
 

@@ -123,34 +123,29 @@ def _poly_props(pts_xy):
     return A, cx, cz, Iy, Iz, Iyz
 
 
-def _poly_Q_scanline(pts_xy, z_cut_mm, n_sub=500):
-    """Statický moment Q části polygonu NAD z_cut [mm]. Scanline. Vrací mm³."""
-    all_z = [p[1] for p in pts_xy]
-    z_top = max(all_z)
-    z_bot = min(all_z)
-    if z_cut_mm >= z_top:
-        return 0.0
-    if z_cut_mm <= z_bot:
-        A, cx, cz, Iy, Iz, _ = _poly_props(pts_xy)
-        return A * cz
-    z_start = max(z_cut_mm, z_bot)
-    dz = (z_top - z_start) / n_sub
-    Q = 0.0
-    n = len(pts_xy)
-    for k in range(n_sub):
-        zm = z_start + (k + 0.5) * dz
-        xs = []
-        for i in range(n):
-            xi, zi = pts_xy[i]
-            xj, zj = pts_xy[(i + 1) % n]
-            if min(zi, zj) <= zm < max(zi, zj):
-                t = (zm - zi)/(zj - zi)
-                xs.append(xi + t*(xj - xi))
-        if len(xs) >= 2:
-            xs.sort()
-            for j in range(0, len(xs) - 1, 2):
-                Q += (xs[j+1] - xs[j]) * zm * dz
-    return Q
+def _ring_moment_above(ring, cut, axis):
+    """Přesně ∫ s dA (s = souřadnice `axis`) části polygonu nad s = cut, mm³.
+
+    Polygon se ořízne polorovinou; hrany navíc na řezu (nekonvexní obrys) se
+    v plošném integrálu samy odečtou. Kladné bez ohledu na orientaci obrysu."""
+    pts = [(p[1 - axis], p[axis]) for p in ring]
+    area2 = sum(a[0]*b[1] - b[0]*a[1] for a, b in zip(pts, pts[1:] + pts[:1]))
+    clipped = []
+    for (u1, s1), (u2, s2) in zip(pts, pts[1:] + pts[:1]):
+        if s1 >= cut:
+            clipped.append((u1, s1))
+        if (s1 >= cut) != (s2 >= cut):
+            clipped.append((u1 + (cut - s1)/(s2 - s1)*(u2 - u1), cut))
+    total = sum((a[0]*b[1] - b[0]*a[1])*(a[1] + b[1])
+                for a, b in zip(clipped, clipped[1:] + clipped[:1]))/6.0
+    return total if area2 >= 0 else -total
+
+
+def _moment_above(bodies, cut, axis):
+    """Statický moment těles (obrysy minus díry) nad s = cut."""
+    return sum(_ring_moment_above(outer, cut, axis)
+               - sum(_ring_moment_above(h, cut, axis) for h in holes)
+               for outer, holes in bodies)
 
 
 def _scan_intersections(poly, z_mm):
@@ -181,20 +176,6 @@ def _width_at_z_composite(bodies_c, z_mm):
     return total if total > 1e-15 else 0.0
 
 
-def _Q_at_z_composite(bodies_c, z_cut_mm, z_top_mm, n_sub=500):
-    """∫(z'-0)·dA pro část nad z_cut, k těžišti. mm³."""
-    if z_cut_mm >= z_top_mm:
-        return 0.0
-    dz = (z_top_mm - z_cut_mm) / n_sub
-    Q = 0.0
-    for k in range(n_sub):
-        zm = z_cut_mm + (k + 0.5) * dz
-        w = _width_at_z_composite(bodies_c, zm)
-        if w > 0:
-            Q += w * zm * dz
-    return Q
-
-
 def _scan_intersections_v(poly, x_mm):
     """Setříděné z-souřadnice průsečíků polygonu s vertikálou x=x_mm."""
     n = len(poly)
@@ -220,26 +201,6 @@ def _height_at_y_composite(bodies_c, y_mm):
         for j in range(0, len(zs) - 1, 2):
             total += zs[j + 1] - zs[j]
     return total if total > 1e-15 else 0.0
-
-
-def _Q_Vy_at_y_composite(bodies_c, y_cut_mm, n_sub=500):
-    """∫y·dA pro část kompozitu vpravo od y_cut, k těžišti. mm³."""
-    # globální rozsah napříč všemi tělesy
-    y_max = -1e18
-    for outer, _ in bodies_c:
-        for x, _z in outer:
-            if x > y_max:
-                y_max = x
-    if y_cut_mm >= y_max:
-        return 0.0
-    dy = (y_max - y_cut_mm) / n_sub
-    Q = 0.0
-    for k in range(n_sub):
-        ym = y_cut_mm + (k + 0.5) * dy
-        h = _height_at_y_composite(bodies_c, ym)
-        if h > 0:
-            Q += h * ym * dy
-    return Q
 
 
 def _y_extreme_at_z_composite(bodies_c, z_mm):
@@ -765,6 +726,37 @@ class CrossSection:
         return Iz_z/Iz_s if Iz_s > 0 else 0.0
 
     # ─── geometrické dotazy ──────────────────────────────────
+    def scan_levels(self, axis, n):
+        """Souřadnice (axis 0 = y, 1 = z), ve kterých se hledá špička napětí:
+        n rovnoměrných bodů, těžiště a obě strany každého lomu obrysu. Smyk má
+        maximum právě v těžišti nebo na skoku šířky, který by síť minula."""
+        lo, hi = ((self.y_left, self.y_right), (self.z_bot, self.z_top))[axis]
+        span = hi - lo
+        if span <= 0.0:
+            return np.linspace(lo, hi, n)
+        eps = 1e-6*span
+        if self.bodies_c:
+            rings = [r for outer, holes in self.bodies_c for r in (outer, *holes)]
+        else:
+            rings = [self._pts_c] if self._pts_c else []
+        jumps, corners = set(), set()
+        for ring in rings:
+            for a, b in zip(ring, [*ring[1:], ring[0]]):
+                corners.add(a[axis])
+                if abs(a[axis] - b[axis]) <= eps:
+                    jumps.add(a[axis])
+        levels = {0.0, *np.linspace(lo, hi, n)}
+        for c in jumps:
+            levels.update((c - eps, c + eps))
+        last = -math.inf
+        for c in sorted(corners - jumps):       # oblouky: stačí krok 1 % výšky
+            if c - last >= 0.01*span:
+                levels.update((c - eps, c + eps))
+                last = c
+        inner = [min(max(v, lo + eps), hi - eps) for v in levels
+                 if not any(abs(v - c) < 0.5*eps for c in jumps)]
+        return np.unique(inner)
+
     def width_at(self, z_mm):
         if self.bodies_c:
             return _width_at_z_composite(self.bodies_c, z_mm)
@@ -804,7 +796,7 @@ class CrossSection:
     def Q_Vy_at_y(self, y_mm):
         """Statický moment části vpravo od y_cut k ose z. Vrací mm³."""
         if self.bodies_c:
-            return _Q_Vy_at_y_composite(self.bodies_c, y_mm)
+            return _moment_above(self.bodies_c, y_mm, 0)
         pts = self._pts_c
         if not pts:
             if self._sl_circ:
@@ -819,31 +811,7 @@ class CrossSection:
                     Q += w*(y_hi-y_lo)*y_ci
                 return Q
             return 0.0
-        n = len(pts)
-        Q = 0.0
-        N_sub = 500
-        all_y = [p[0] for p in pts]
-        y_hi_g = max(all_y)
-        y_lo_g = min(all_y)
-        if y_mm >= y_hi_g:
-            return 0.0
-        y_start = max(y_mm, y_lo_g)
-        dy = (y_hi_g - y_start) / N_sub
-        for k in range(N_sub):
-            ym = y_start + (k+0.5)*dy
-            zs = []
-            for i in range(n):
-                xi, zi = pts[i]
-                xj, zj = pts[(i+1) % n]
-                if min(xi, xj) < ym <= max(xi, xj) and abs(xj-xi) > 1e-9:
-                    t2 = (ym-xi)/(xj-xi)
-                    zs.append(zi+t2*(zj-zi))
-            zs.sort()
-            for j in range(0, len(zs)-1, 2):
-                h_v = zs[j+1]-zs[j]
-                if h_v > 1e-3:
-                    Q += h_v * ym * dy
-        return Q
+        return _ring_moment_above(pts, y_mm, 0)
 
     def height_at_y(self, y_mm):
         if self.bodies_c:
@@ -871,9 +839,9 @@ class CrossSection:
     def Q_at(self, z_mm):
         """Statický moment části NAD z_mm [mm od těžiště]. Vrací mm³."""
         if self.bodies_c:
-            return _Q_at_z_composite(self.bodies_c, z_mm, self.z_top)
+            return _moment_above(self.bodies_c, z_mm, 1)
         if self._pts_c:
-            return _poly_Q_scanline(self._pts_c, z_mm)
+            return _ring_moment_above(self._pts_c, z_mm, 1)
         if self._sl_circ:
             zc_m = self.cz / 1e3
             z_m = z_mm / 1e3 + zc_m
