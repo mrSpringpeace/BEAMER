@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QFormLayout, QLabel,
+    QWidget, QVBoxLayout, QHBoxLayout, QLabel,
     QPushButton, QScrollArea, QFrame,
     QTableWidget, QTableWidgetItem, QHeaderView, QSizePolicy, QLineEdit,
     QCheckBox, QToolButton, QMessageBox, QStackedWidget,
@@ -66,7 +66,8 @@ from ..model import (
 )
 from ..i18n import tr
 from ..settings import fmt, SETTINGS
-from .spin import NoWheelDoubleSpinBox, NoWheelComboBox
+from .schema_labels import load_codes
+from .spin import NoWheelDoubleSpinBox, NoWheelComboBox, UnitForm, with_unit
 
 # parametry pro každý typ průřezu: (klíč, popisek, výchozí)
 SECTION_PARAMS = {
@@ -128,14 +129,14 @@ def _alive(w) -> bool:
         return False
 
 
-def _spin(val, mn=-1e9, mx=1e9, step=1.0, dec=3, suffix=""):
+def _spin(val, mn=-1e9, mx=1e9, step=1.0, dec=3, unit=""):
     sp = NoWheelDoubleSpinBox()
     sp.setRange(mn, mx)
     sp.setDecimals(dec)
     sp.setSingleStep(step)
     sp.setValue(val)
-    if suffix:
-        sp.setSuffix(suffix)
+    sp.unit = unit
+    sp.setMinimumWidth(58)       # rozsah ±1e9 by jinak roztáhl úzký panel
     sp.setMaximumWidth(140)
     return sp
 
@@ -463,7 +464,7 @@ class InputPanel(QWidget):
     # ── obecné ──
     def _build_general(self):
         box = self._group(tr("Nosník"), expanded=True, persist_key="general")
-        f = QFormLayout()
+        f = UnitForm()
         box.content_layout.addLayout(f)
         # celková délka L se odvozuje z délek úseků – v menu se nezobrazuje
         self.theory_cb = NoWheelComboBox()
@@ -517,7 +518,8 @@ class InputPanel(QWidget):
         row.addWidget(addb)
         v.addLayout(row)
 
-        librow = QHBoxLayout()
+        from .flow_layout import FlowLayout
+        librow = FlowLayout()
         save_lib = QPushButton(tr("💾 Do knihovny ▾"))
         save_lib.clicked.connect(self._material_save_menu)
         librow.addWidget(save_lib)
@@ -533,7 +535,7 @@ class InputPanel(QWidget):
 
         # editovatelný formulář – vždy předvyplněný hodnotami zvoleného materiálu
         self.mat_edit_host = QWidget()
-        self.mat_edit_form = QFormLayout(self.mat_edit_host)
+        self.mat_edit_form = UnitForm(self.mat_edit_host)
         self.mat_edit_form.setContentsMargins(0, 0, 0, 0)
         v.addWidget(self.mat_edit_host)
 
@@ -576,9 +578,9 @@ class InputPanel(QWidget):
         name.textChanged.connect(lambda s, mm=m: (setattr(mm, "name", s), self._mat_renamed()))
         self.mat_edit_form.addRow(tr("Název:"), name)
         for attr, label, suf, dec in [
-            ("E", "E", " MPa", 0), ("G", "G", " MPa", 0), ("nu", "ν", "", 3),
-            ("Re", "Re (mez kluzu)", " MPa", 0), ("Rm", "Rm (pevnost)", " MPa", 0),
-            ("rho", "ρ", " g/cm³", 3),
+            ("E", "E", "MPa", 0), ("G", "G", "MPa", 0), ("nu", "ν", "", 3),
+            ("Re", "Re (mez kluzu)", "MPa", 0), ("Rm", "Rm (pevnost)", "MPa", 0),
+            ("rho", "ρ", "g/cm³", 3),
         ]:
             sp = _spin(getattr(m, attr), 0, 1e6, 1.0, dec, suf)
             sp.valueChanged.connect(
@@ -586,7 +588,7 @@ class InputPanel(QWidget):
                                            setattr(mm, "is_custom", True), self._emit()))
             self.mat_edit_form.addRow(tr(label) + ":", sp)
         # součinitel teplotní roztažnosti α [1/°C] (μstrain/°C ×1e-6)
-        asp = _spin(getattr(m, "alpha", 12e-6) * 1e6, 0, 1e3, 0.5, 2, " ×10⁻⁶/°C")
+        asp = _spin(getattr(m, "alpha", 12e-6) * 1e6, 0, 1e3, 0.5, 2, "10⁻⁶/°C")
         asp.valueChanged.connect(
             lambda val, mm=m: (setattr(mm, "alpha", val * 1e-6),
                                setattr(mm, "is_custom", True), self._emit()))
@@ -711,7 +713,8 @@ class InputPanel(QWidget):
         self.seclib_layout.setContentsMargins(0, 0, 0, 0)
         v.addWidget(self.seclib_host)
         v.addWidget(self._hsep())
-        brow = QHBoxLayout()
+        from .flow_layout import FlowLayout
+        brow = FlowLayout()
         addb = QPushButton(tr("+ Přidat průřez"))
         addb.clicked.connect(self._add_library_section)
         brow.addWidget(addb)
@@ -731,6 +734,7 @@ class InputPanel(QWidget):
         if not self.state.sections:
             empty = QLabel(tr("(zatím prázdné – přidej průřez, nebo použij → knihovna u úseku)"))
             empty.setObjectName("hint")
+            empty.setWordWrap(True)
             self.seclib_layout.addWidget(empty)
         for s in self.state.sections:
             self.seclib_layout.addWidget(self._library_section_row(s))
@@ -831,13 +835,17 @@ class InputPanel(QWidget):
         se zavolá po změně (typicky _refresh_parts / _refresh_properties)."""
         id_attr = which + "_id"
         w = QWidget()
-        h = QHBoxLayout(w)
-        h.setContentsMargins(0, 0, 0, 0)
+        v = QVBoxLayout(w)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(4)
         cb = NoWheelComboBox()
         fill_section_combo(cb, self.state, getattr(obj, id_attr, None))
         cb.currentIndexChanged.connect(
             lambda _, c=cb: self._on_section_choice(obj, id_attr, c, after))
-        h.addWidget(cb, 1)
+        v.addWidget(cb)
+        from .flow_layout import FlowLayout
+        h = FlowLayout(h_spacing=4)
+        v.addLayout(h)
         edit = QPushButton(tr("Upravit…"))
         edit.clicked.connect(lambda: self._edit_effective_section(obj, which, after))
         h.addWidget(edit)
@@ -938,7 +946,7 @@ class InputPanel(QWidget):
                              expanded=(len(self.state.properties) <= 2
                                        or p is getattr(self, "_expand_obj", None)))
         cl = box.content_layout
-        fn = QFormLayout()
+        fn = UnitForm()
         cl.addLayout(fn)
         nm = QLineEdit(p.name)
         nm.setPlaceholderText(tr("název vlastnosti"))
@@ -946,7 +954,7 @@ class InputPanel(QWidget):
                                b.setTitle(f"PID {pp.pid}: {pp.name or '—'}"),
                                self._refresh_parts(), self._emit()))
         fn.addRow(tr("Název:"), nm)
-        rot = _spin(getattr(p, "rotation", 0.0), -360, 360, 5, 1, " °")
+        rot = _spin(getattr(p, "rotation", 0.0), -360, 360, 5, 1, "°")
         rot.valueChanged.connect(lambda v, pp=p: (setattr(pp, "rotation", v),
                                                   self._refresh_parts(), self._emit()))
         fn.addRow(tr("Natočení:"), rot)
@@ -966,7 +974,7 @@ class InputPanel(QWidget):
             eb.clicked.connect(lambda _, pp=p: self._edit_composite(pp))
             cl.addWidget(eb)
         else:
-            f = QFormLayout()
+            f = UnitForm()
             cl.addLayout(f)
             mcb = NoWheelComboBox()
             fill_material_combo(mcb, self.state, p.material_id)
@@ -983,8 +991,8 @@ class InputPanel(QWidget):
                 cl.addWidget(self._section_picker(p, "sec2", self._refresh_properties))
 
         cl.addLayout(self._dup_del_row(
-            tr("Duplikovat PID"), lambda: self._dup_property(p),
-            tr("Smazat PID"), lambda: self._del_property(p)))
+            tr("Duplikovat"), lambda: self._dup_property(p),
+            tr("Smazat"), lambda: self._del_property(p)))
         return box
 
     def _toggle_prop_composite(self, p, on):
@@ -1117,10 +1125,10 @@ class InputPanel(QWidget):
                              expanded=(len(self.state.section_segments) <= 2
                                        or seg is getattr(self, "_expand_obj", None)))
         cl = box.content_layout
-        f = QFormLayout()
+        f = UnitForm()
         cl.addLayout(f)
         # délka
-        lsp = _spin(seg.length, 0.01, 1e6, 50, 1, " mm")
+        lsp = _spin(seg.length, 0.01, 1e6, 50, 1, "mm")
         lsp.valueChanged.connect(lambda val, s=seg, b=box: self._set_part_length(s, val, b))
         f.addRow(tr("Délka:"), lsp)
         # součinitel vzpěrné délky μ (L_vzpěr = μ·L); posouzení vzpěru fáze 1
@@ -1132,7 +1140,7 @@ class InputPanel(QWidget):
         # 0 = konzervativní dlouhá deska. Délka úseku není automaticky příčná
         # podpora stěny; konečný poměr stran se smí použít jen po explicitním zadání.
         alb = getattr(seg, "local_buckling_length", None)
-        asp = _spin(float(alb or 0.0), 0.0, 1e6, 10.0, 1, " mm")
+        asp = _spin(float(alb or 0.0), 0.0, 1e6, 10.0, 1, "mm")
         asp.setSpecialValueText(tr("dlouhá deska"))
         asp.setToolTip(tr("Rozteč příčných podpor stěny pro lokální boulení; "
                           "0 = konzervativní dlouhá deska."))
@@ -1166,7 +1174,8 @@ class InputPanel(QWidget):
                                             self._on_part_material(s, c, b, idx))
             f.addRow(tr("Materiál:"), mcb)
             f.addRow(tr("Průřez:"), self._section_picker(seg, "sec1", self._refresh_parts))
-            prow = QHBoxLayout()
+            from .flow_layout import FlowLayout
+            prow = FlowLayout()
             for txt, fn in ((tr("💾 Uložit profil ▾"), self._profile_save_menu),
                             (tr("📂 Z knihovny"), self._profile_from_lib),
                             (tr("⤓ Import"), self._import_profile),
@@ -1185,8 +1194,8 @@ class InputPanel(QWidget):
         # duplikovat / smazat úsek
         if len(self.state.section_segments) > 1:
             cl.addLayout(self._dup_del_row(
-                tr("Duplikovat úsek"), lambda: self._dup_part(seg),
-                tr("Smazat úsek"), lambda: self._del_part(seg)))
+                tr("Duplikovat"), lambda: self._dup_part(seg),
+                tr("Smazat"), lambda: self._del_part(seg)))
         else:
             du = QPushButton(tr("Duplikovat úsek"))
             du.clicked.connect(lambda _, s=seg: self._dup_part(s))
@@ -1435,9 +1444,8 @@ class InputPanel(QWidget):
             self.sup_layout.addWidget(self._support_row(i, sup))
 
     def _support_row(self, i, sup):
-        """Jedna podpora na DVĚ řádky (aby se vešly všechny ovládací prvky):
-        1) číslo, poloha x, typ; 2) úhel (rolna) / tuhost (pružina) / svislá
-        vazba (tuhé) + smazat."""
+        """Jedna podpora: číslo, typ a smazání, pod nimi poloha, úhel (rolna),
+        tuhost (pružina) nebo svislá vazba (tuhé) a 3D vazby."""
         fr = QFrame()
         fr.setObjectName("supportRow")
         fr.setStyleSheet("#supportRow{border:1px solid palette(mid);border-radius:4px;}")
@@ -1445,14 +1453,9 @@ class InputPanel(QWidget):
         outer.setContentsMargins(6, 4, 6, 4)
         outer.setSpacing(3)
 
-        r1 = QHBoxLayout(); r1.setSpacing(4)
+        head = QHBoxLayout(); head.setSpacing(4)
         num = QLabel(f"{i + 1}."); num.setStyleSheet("font-weight:bold;")
-        r1.addWidget(num)
-        r1.addWidget(QLabel(tr("x:")))
-        xsp = _spin(sup.x, 0, 1e6, 50, 1, " mm")
-        xsp.valueChanged.connect(lambda val, s=sup: (setattr(s, "x", val), self._emit()))
-        r1.addWidget(xsp, 1)
-        r1.addWidget(QLabel(tr("typ:")))
+        head.addWidget(num)
         cb = NoWheelComboBox()
         for tp, lbl in [("pin", "kloub"), ("roller", "rolna"),
                         ("fixed", "vetknutí"), ("spring", "pružina")]:
@@ -1461,32 +1464,36 @@ class InputPanel(QWidget):
         cb.currentIndexChanged.connect(
             lambda _, s=sup, c=cb: (setattr(s, "type", c.currentData()),
                                     self._refresh_supports(), self._emit()))
-        r1.addWidget(cb, 1)
-        outer.addLayout(r1)
-
-        r2 = QHBoxLayout(); r2.setSpacing(4)
-        if sup.type == "roller":
-            r2.addWidget(QLabel(tr("úhel:")))
-            asp = _spin(sup.angle, -180, 180, 5, 0, " °")
-            asp.valueChanged.connect(lambda val, s=sup: (setattr(s, "angle", val), self._emit()))
-            r2.addWidget(asp)
-        if sup.type == "spring":
-            r2.addWidget(QLabel(tr("tuhost:")))
-            ksp = _spin(getattr(sup, "spring_z", 0.0), 0, 1e12, 100, 1, " N/mm")
-            ksp.setToolTip(tr("Tuhost svislé pružiny k_z [N/mm] – měkčí = menší reakce"))
-            ksp.valueChanged.connect(lambda val, s=sup: (setattr(s, "spring_z", val), self._emit()))
-            r2.addWidget(ksp, 1)
-        else:
-            r2.addWidget(QLabel(tr("vazba:")))
-            r2.addWidget(self._vertical_bond_cell(sup), 1)
+        head.addWidget(cb, 1)
         db = QPushButton("✕"); db.setMaximumWidth(30)
         db.setToolTip(tr("Smazat podporu"))
         db.clicked.connect(lambda _, s=sup: self._del_support(s))
-        r2.addWidget(db)
-        outer.addLayout(r2)
+        head.addWidget(db)
+        outer.addLayout(head)
 
-        r3 = QHBoxLayout(); r3.setSpacing(8)
-        r3.addWidget(QLabel(tr("3D vazby:")))
+        form = UnitForm()
+        form.setVerticalSpacing(3)
+        outer.addLayout(form)
+
+        def bind(attr, *args):
+            sp = _spin(getattr(sup, attr, 0.0), *args)
+            sp.valueChanged.connect(lambda val: (setattr(sup, attr, val), self._emit()))
+            return sp
+
+        form.addRow(tr("x:"), bind("x", 0, 1e6, 50, 1, "mm"))
+        if sup.type == "roller":
+            form.addRow(tr("úhel:"), bind("angle", -180, 180, 5, 0, "°"))
+        if sup.type == "spring":
+            kz = bind("spring_z", 0, 1e12, 100, 1, "N/mm")
+            kz.setToolTip(tr("Tuhost svislé pružiny k_z [N/mm] – měkčí = menší reakce"))
+            form.addRow(tr("tuhost k_z:"), kz)
+            form.addRow(tr("tuhost k_y:"), bind("spring_y", 0, 1e12, 100, 1, "N/mm"))
+        else:
+            form.addRow(with_unit(tr("vazba:"), "mm"), self._vertical_bond_cell(sup))
+
+        from .flow_layout import FlowLayout
+        bonds = FlowLayout(h_spacing=8, v_spacing=2)
+        bonds.addWidget(QLabel(tr("3D vazby:")))
         defaults = {
             "restrain_y": True,
             "restrain_rz": sup.type == "fixed",
@@ -1502,16 +1509,8 @@ class InputPanel(QWidget):
             chk.toggled.connect(
                 lambda on, s=sup, a=attr: (setattr(s, a, bool(on)), self._emit())
             )
-            r3.addWidget(chk)
-        if sup.type == "spring":
-            r3.addWidget(QLabel("k_y:"))
-            ky = _spin(getattr(sup, "spring_y", 0.0), 0, 1e12, 100, 1, " N/mm")
-            ky.valueChanged.connect(
-                lambda val, s=sup: (setattr(s, "spring_y", val), self._emit())
-            )
-            r3.addWidget(ky, 1)
-        r3.addStretch(1)
-        outer.addLayout(r3)
+            bonds.addWidget(chk)
+        outer.addLayout(bonds)
         return fr
 
     def _vertical_bond_cell(self, sup):
@@ -1522,7 +1521,6 @@ class InputPanel(QWidget):
         hb = QHBoxLayout(cont)
         hb.setContentsMargins(0, 0, 0, 0); hb.setSpacing(2)
         mode = NoWheelComboBox()
-        mode.setMaximumWidth(66)
         for key, lbl in (("rigid", "tuhá"), ("gap", "vůle"), ("settle", "posun")):
             mode.addItem(tr(lbl), key)
         cur = ("gap" if float(getattr(sup, "gap", 0) or 0) > 1e-12
@@ -1531,7 +1529,7 @@ class InputPanel(QWidget):
         mode.setCurrentIndex(max(0, mode.findData(cur)))
         init = (getattr(sup, "gap", 0.0) if cur == "gap"
                 else getattr(sup, "settlement", 0.0))
-        val = _spin(init, -1e6, 1e6, 1, 3, " mm")
+        val = _spin(init, -1e6, 1e6, 1, 3, "mm")
         val.setEnabled(cur != "rigid")
         if cur == "gap":
             val.setMinimum(0.0)
@@ -1749,6 +1747,9 @@ class InputPanel(QWidget):
                   "moment": "Ohyb. moment", "torsion": "Krut", "thermal": "Teplota",
                   "self_weight": "Vlastní tíha"}
         base = tr(labels.get(ld.type, ld.type))
+        code = load_codes(self.state.loads).get(id(ld))
+        if code:                        # stejné označení jako ve schématu
+            base = f"{code} · {base}"
         nm = f" · {ld.name}" if ld.name else ""
         if ld.type == "point_force":
             v = f"  Fz={ld.Fz:.0f} N @ x={ld.x:.0f}"
@@ -1777,7 +1778,7 @@ class InputPanel(QWidget):
         box = CollapsibleBox(self._load_title(ld),
                              expanded=(n <= 3 or ld is getattr(self, "_expand_obj", None)))
         cl = box.content_layout
-        f = QFormLayout()
+        f = UnitForm()
         cl.addLayout(f)
 
         name = QLineEdit(ld.name)
@@ -1796,26 +1797,26 @@ class InputPanel(QWidget):
                 lambda _, l=ld, c=lccb: (setattr(l, "load_case_id", c.currentData()), self._emit()))
             f.addRow(tr("Stav (LC):"), lccb)
 
-        def bind(attr, suffix, dec=2, step=1.0):
-            sp = _spin(getattr(ld, attr), -1e9, 1e9, step, dec, suffix)
+        def bind(attr, unit, dec=2, step=1.0):
+            sp = _spin(getattr(ld, attr), -1e9, 1e9, step, dec, unit)
             sp.valueChanged.connect(lambda v, a=attr, b=box: (setattr(ld, a, v),
                                                              b.setTitle(self._load_title(ld)), self._emit()))
             return sp
 
         if ld.type == "point_force":
             import math as _m
-            f.addRow("x:", bind("x", " mm", 1, 50))
-            f.addRow("Fx:", bind("Fx", " N"))
-            fz_sp = bind("Fz", " N")
-            fy_sp = bind("Fy", " N")
+            f.addRow("x:", bind("x", "mm", 1, 50))
+            f.addRow("Fx:", bind("Fx", "N"))
+            fz_sp = bind("Fz", "N")
+            fy_sp = bind("Fy", "N")
             f.addRow(tr("Fz (svislá, +nahoru):"), fz_sp)
             f.addRow(tr("Fy (vodorovná):"), fy_sp)
             # Alternativní zadání příčné síly velikostí + úhlem (obousměrně
             # provázané s Fy/Fz). Úhel od svislé DOLŮ (gravitace = 0°), + k Fy.
             mag0 = _m.hypot(ld.Fy, ld.Fz)
             ang0 = _m.degrees(_m.atan2(ld.Fy, -ld.Fz)) if mag0 > 1e-9 else 0.0
-            mag_sp = _spin(mag0, 0.0, 1e9, 1.0, 2, " N")
-            ang_sp = _spin(ang0, -180.0, 180.0, 5.0, 1, " °")
+            mag_sp = _spin(mag0, 0.0, 1e9, 1.0, 2, "N")
+            ang_sp = _spin(ang0, -180.0, 180.0, 5.0, 1, "°")
             ang_sp.setToolTip(tr("Úhel příčné síly od svislé dolů (0° = dolů, "
                                  "90° = ve směru +Fy). Velikost + úhel se přepočtou na Fy, Fz."))
             _lock = {"on": False}
@@ -1845,8 +1846,8 @@ class InputPanel(QWidget):
             f.addRow(tr("úhel od svislé [°]:"), ang_sp)
             # Zadání hmotností: Fz = −m·g (tíha dolů; násobek g/přetížení dá
             # faktor zatěžovacího stavu/kombinace). Provázané obousměrně s Fz.
-            m_sp = _spin(-ld.Fz / G_STD, -1e9, 1e9, 1.0, 3, " kg")
-            m_sp.setToolTip(tr("Hmotnost břemene: Fz = −m·g (g = 9,80665 m/s²). "
+            m_sp = _spin(-ld.Fz / G_STD, -1e9, 1e9, 1.0, 3, "kg")
+            m_sp.setToolTip(tr("Hmotnost břemene: Fz = −m·g (g = 9.80665 m/s²). "
                                "Přetížení n zadej faktorem zatěžovacího stavu."))
             _mlock = {"on": False}
 
@@ -1867,30 +1868,30 @@ class InputPanel(QWidget):
             m_sp.valueChanged.connect(_from_mass)
             fz_sp.valueChanged.connect(_to_mass)
             f.addRow(tr("hmotnost m (nebo):"), m_sp)
-            f.addRow(tr("excentricita:"), bind("eccentricity", " mm"))
+            f.addRow(tr("excentricita:"), bind("eccentricity", "mm"))
             repl = QPushButton(tr("↦ Nahradit spojitým…"))
             repl.clicked.connect(lambda _, l=ld: self._open_loadgen(l))
             cl.addWidget(repl)
         elif ld.type == "distributed":
-            f.addRow("x1:", bind("x1", " mm", 1, 50))
-            f.addRow("x2:", bind("x2", " mm", 1, 50))
-            q1_sp = bind("q1", " N/mm", 3, 0.1)
-            q2_sp = bind("q2", " N/mm", 3, 0.1)
+            f.addRow("x1:", bind("x1", "mm", 1, 50))
+            f.addRow("x2:", bind("x2", "mm", 1, 50))
+            q1_sp = bind("q1", "N/mm", 3, 0.1)
+            q2_sp = bind("q2", "N/mm", 3, 0.1)
             f.addRow(tr("q1 (svislé, +nahoru):"), q1_sp)
             f.addRow(tr("q2 (svislé):"), q2_sp)
-            f.addRow(tr("qy1 (vodorovné, +y):"), bind("qy1", " N/mm", 3, 0.1))
-            f.addRow(tr("qy2 (vodorovné):"), bind("qy2", " N/mm", 3, 0.1))
+            f.addRow(tr("qy1 (vodorovné, +y):"), bind("qy1", "N/mm", 3, 0.1))
+            f.addRow(tr("qy2 (vodorovné):"), bind("qy2", "N/mm", 3, 0.1))
             self._mass_rows_distributed(f, ld, box, q1_sp, q2_sp)
         elif ld.type == "moment":
-            f.addRow("x:", bind("x", " mm", 1, 50))
-            f.addRow(tr("My (kolem y):"), bind("My", " N·mm"))
-            f.addRow(tr("Mz (kolem z):"), bind("Mz", " N·mm"))
+            f.addRow("x:", bind("x", "mm", 1, 50))
+            f.addRow(tr("My (kolem y):"), bind("My", "N·mm"))
+            f.addRow(tr("Mz (kolem z):"), bind("Mz", "N·mm"))
         elif ld.type == "torsion":
-            f.addRow("x:", bind("x", " mm", 1, 50))
-            f.addRow("Mx:", bind("Mx", " N·mm"))
+            f.addRow("x:", bind("x", "mm", 1, 50))
+            f.addRow("Mx:", bind("Mx", "N·mm"))
         elif ld.type == "self_weight":
-            x1_sp = bind("x1", " mm", 1, 50)
-            x2_sp = bind("x2", " mm", 1, 50)
+            x1_sp = bind("x1", "mm", 1, 50)
+            x2_sp = bind("x2", "mm", 1, 50)
             f.addRow("x1:", x1_sp)
             f.addRow("x2:", x2_sp)
             info = QLabel()
@@ -1918,10 +1919,10 @@ class InputPanel(QWidget):
             hint.setWordWrap(True); hint.setObjectName("hint")
             cl.addWidget(hint)
         elif ld.type == "thermal":
-            f.addRow("x1:", bind("x1", " mm", 1, 50))
-            f.addRow("x2:", bind("x2", " mm", 1, 50))
-            f.addRow(tr("ΔT [°C]:"), bind("dT", " °C", 1, 5))
-            f.addRow(tr("gradient ΔT [°C]:"), bind("dT_grad", " °C", 1, 5))
+            f.addRow("x1:", bind("x1", "mm", 1, 50))
+            f.addRow("x2:", bind("x2", "mm", 1, 50))
+            f.addRow(tr("ΔT [°C]:"), bind("dT", "°C", 1, 5))
+            f.addRow(tr("gradient ΔT [°C]:"), bind("dT_grad", "°C", 1, 5))
             hint = QLabel(tr("ΔT = rovnoměrný ohřev → osová dilatace (pnutí jen při "
                              "vazbě). Gradient = teplota horního vlákna − dolního → "
                              "křivost/ohyb (napětí jen při vazbě; α z materiálu)."))
@@ -1929,8 +1930,8 @@ class InputPanel(QWidget):
             cl.addWidget(hint)
 
         cl.addLayout(self._dup_del_row(
-            tr("Duplikovat zatížení"), lambda: self._dup_load(ld),
-            tr("Smazat zatížení"), lambda: self._del_load(ld)))
+            tr("Duplikovat"), lambda: self._dup_load(ld),
+            tr("Smazat"), lambda: self._del_load(ld)))
         return box
 
     def _mass_rows_distributed(self, f, ld, box, q1_sp, q2_sp):
@@ -1939,9 +1940,9 @@ class InputPanel(QWidget):
         na x1–x2. Vše obousměrně provázané s q1/q2; do modelu se zapíše přesná
         hodnota (pole q ukazuje zaokrouhleně), takže se nic neztratí."""
         k = G_STD / 1000.0                 # kg/m → N/mm
-        m1 = _spin(-ld.q1 / k, -1e9, 1e9, 0.1, 3, " kg/m")
-        m2 = _spin(-ld.q2 / k, -1e9, 1e9, 0.1, 3, " kg/m")
-        mt = _spin(0.0, -1e9, 1e9, 1.0, 3, " kg")
+        m1 = _spin(-ld.q1 / k, -1e9, 1e9, 0.1, 3, "kg/m")
+        m2 = _spin(-ld.q2 / k, -1e9, 1e9, 0.1, 3, "kg/m")
+        mt = _spin(0.0, -1e9, 1e9, 1.0, 3, "kg")
         for w in (m1, m2):
             w.setToolTip(tr("Hmotnost na metr délky: q = −m'·g (tíha dolů)."))
         mt.setToolTip(tr("Celková hmotnost rozložená rovnoměrně na x1–x2 "
@@ -1999,9 +2000,9 @@ class InputPanel(QWidget):
         for sp in (q1_sp, q2_sp):
             sp.valueChanged.connect(sync_from_q)
         for i in range(f.rowCount()):
-            it = f.itemAt(i, QFormLayout.FieldRole)
+            it = f.itemAt(i, UnitForm.FieldRole)
             w = it.widget() if it is not None else None
-            if isinstance(w, NoWheelDoubleSpinBox) and w.suffix() == " mm":
+            if isinstance(w, NoWheelDoubleSpinBox) and w.unit == "mm":
                 w.valueChanged.connect(sync_from_q)
         f.addRow(tr("m'1 hmotnost (nebo):"), m1)
         f.addRow(tr("m'2 hmotnost:"), m2)
@@ -2079,7 +2080,7 @@ class InputPanel(QWidget):
     # ── součinitel + plasticita ──
     def _build_factors(self):
         box = self._group(tr("Součinitel"), expanded=False, persist_key="factors")
-        f = QFormLayout()
+        f = UnitForm()
         box.content_layout.addLayout(f)
         self.af_sp = _spin(self.state.additional_factor, 0.0, 100.0, 0.05, 3)
         self.af_sp.valueChanged.connect(lambda v: (setattr(self.state, "additional_factor", v), self._emit()))

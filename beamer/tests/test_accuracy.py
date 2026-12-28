@@ -967,9 +967,9 @@ def test_schema_load_filter_by_combination():
         plt.close(fig)
         return vals
 
-    assert force_labels("C1") == ["F1\n-1000 N"]                    # jen A
-    assert force_labels("C2") == ["F1\n-1000 N", "F2\n-1000 N"]     # A + B×0.5
-    assert force_labels("C1", add=1.5) == ["F1\n-1500 N"]           # × dodatečný souč.
+    assert force_labels("C1") == ["F1  -1000 N"]                    # jen A
+    assert force_labels("C2") == ["F1  -1000 N", "F2  -1000 N"]     # A + B×0.5
+    assert force_labels("C1", add=1.5) == ["F1  -1500 N"]           # × dodatečný souč.
 
     # přepínač „napříč kombinacemi" (filter_by_combination=False) → vše raw i při
     # aktivní kombinaci C1
@@ -979,7 +979,7 @@ def test_schema_load_filter_by_combination():
     allv = [t.get_text() for t in ax.texts
             if " N" in t.get_text() and "N/mm" not in t.get_text()]
     plt.close(fig)
-    assert allv == ["F1\n-1000 N", "F2\n-2000 N"]
+    assert allv == ["F1  -1000 N", "F2  -2000 N"]
     st.load_combinations = []; st.selected_active_combination_id = ""
     st.additional_factor = 1.0
     fig = plt.figure(); ax = fig.add_subplot(111)
@@ -987,7 +987,7 @@ def test_schema_load_filter_by_combination():
     raw = [t.get_text() for t in ax.texts
            if " N" in t.get_text() and "N/mm" not in t.get_text()]
     plt.close(fig)
-    assert raw == ["F1\n-1000 N", "F2\n-2000 N"]
+    assert raw == ["F1  -1000 N", "F2  -2000 N"]
 
 
 def test_support_gap_contact():

@@ -210,6 +210,8 @@ class MainWindow(QMainWindow):
         center.setStretchFactor(0, 1)
         center.setStretchFactor(1, 2)
         center.setSizes([220, 600])
+        self._center_split = center
+        self.schema_canvas.height_wanted.connect(self._grow_schema)
         vvu_l.addWidget(center)
         self.center_tabs.addTab(vvu_tab, tr("VVÚ"))
 
@@ -823,6 +825,13 @@ class MainWindow(QMainWindow):
     def _select_place(self, key):
         self._place_key = key
         self._show_place()
+
+    def _grow_schema(self, wanted):
+        """Zvětší schéma, aby se vešly popisky; nejvýš na polovinu výšky karty."""
+        sizes = self._center_split.sizes()
+        height = min(wanted, sum(sizes) // 2)
+        if sizes[0] < height:
+            self._center_split.setSizes([height, sum(sizes) - height])
 
     def _on_chart_click(self, x, tolerance):
         points = snap_points(self.state, self.result, self.reserves)

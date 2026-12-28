@@ -9,14 +9,14 @@ from __future__ import annotations
 
 from PySide6.QtCore import Signal, Qt
 from PySide6.QtWidgets import (
-    QDialog, QVBoxLayout, QHBoxLayout, QFormLayout, QGroupBox, QPushButton, QLabel, QCheckBox, QMessageBox,
+    QDialog, QVBoxLayout, QHBoxLayout, QGroupBox, QPushButton, QLabel, QCheckBox, QMessageBox,
 )
 
 from ..i18n import tr
 from ..settings import fmt
 from ..model import Load
 from ..loadgen import generate_q, make_loads
-from .spin import NoWheelDoubleSpinBox, NoWheelComboBox
+from .spin import NoWheelDoubleSpinBox, NoWheelComboBox, UnitForm
 from .plots import MplCanvas
 
 _KINDS = [
@@ -26,14 +26,13 @@ _KINDS = [
 ]
 
 
-def _spin(val, mn=-1e12, mx=1e12, dec=2, step=1.0, suffix=""):
+def _spin(val, mn=-1e12, mx=1e12, dec=2, step=1.0, unit=""):
     sp = NoWheelDoubleSpinBox()
     sp.setRange(mn, mx)
     sp.setDecimals(dec)
     sp.setSingleStep(step)
     sp.setValue(val)
-    if suffix:
-        sp.setSuffix(suffix)
+    sp.unit = unit
     return sp
 
 
@@ -53,7 +52,7 @@ class LoadGenDialog(QDialog):
         # ── levý sloupec: vstupy ──
         left = QVBoxLayout()
         g = QGroupBox(tr("Zadání"))
-        f = QFormLayout(g)
+        f = UnitForm(g)
 
         self.src_cb = NoWheelComboBox()
         self.src_cb.addItem(tr("(ruční zadání)"), None)
@@ -63,10 +62,10 @@ class LoadGenDialog(QDialog):
         self.src_cb.currentIndexChanged.connect(self._on_src)
         f.addRow(tr("Zdroj síly:"), self.src_cb)
 
-        self.fz = _spin(-1000.0, suffix=" N")
-        self.a = _spin(0.0, 0.0, 1e9, 1, 50, " mm")
-        self.b = _spin(float(state.length), 0.0, 1e9, 1, 50, " mm")
-        self.xf = _spin(float(state.length) / 2, 0.0, 1e9, 1, 50, " mm")
+        self.fz = _spin(-1000.0, unit="N")
+        self.a = _spin(0.0, 0.0, 1e9, 1, 50, "mm")
+        self.b = _spin(float(state.length), 0.0, 1e9, 1, 50, "mm")
+        self.xf = _spin(float(state.length) / 2, 0.0, 1e9, 1, 50, "mm")
         for w in (self.fz, self.a, self.b, self.xf):
             w.valueChanged.connect(self._update)
         f.addRow(tr("Síla Fz (+nahoru):"), self.fz)

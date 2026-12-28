@@ -160,6 +160,8 @@ def test_unstable_beam_shows_reason_not_zero(show):
 
 
 def test_clipboard_gets_plain_text_with_system_decimal(show, monkeypatch):
+    from PySide6.QtWidgets import QApplication
+
     from beamer.gui import result_panels
     monkeypatch.setattr(result_panels, "system_decimal", lambda: ",")
     text = show().overview_panel.text
@@ -167,6 +169,9 @@ def test_clipboard_gets_plain_text_with_system_decimal(show, monkeypatch):
     data = text.createMimeDataFromSelection()
     assert data.hasText() and not data.hasHtml()
     assert "V max\t4000,00\tN\t0" in data.text().split("\n")
+    assert "V max\t4000.00\tN\t0" in text.toPlainText().split("\n")      # na kartě tečka
+    text.copy_all()
+    assert QApplication.clipboard().text() == data.text()
     assert "\u2029" not in data.text()
 
 
@@ -236,7 +241,9 @@ def test_click_works_in_combined_chart(show):
     w._on_vvu_combined(True)
     try:
         _click(w.beam_canvas, 500.0, axis=-1)
-        assert w.section_panel._place.x == pytest.approx(500.0, abs=2.0)
+        to_x = w.beam_canvas.fig.axes[-1].transData.inverted().transform
+        pixel = to_x((1, 0))[0] - to_x((0, 0))[0]           # přesněji než na bod kliknout nejde
+        assert w.section_panel._place.x == pytest.approx(500.0, abs=pixel + 0.5)
     finally:
         w._on_vvu_combined(False)
 

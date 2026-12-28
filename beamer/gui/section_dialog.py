@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
-    QDialog, QVBoxLayout, QHBoxLayout, QFormLayout, QGroupBox,
+    QDialog, QVBoxLayout, QHBoxLayout, QGroupBox,
     QLabel, QDialogButtonBox, QWidget, QPushButton,
     QFileDialog, QMessageBox, QSplitter,
 )
@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
 from ..section import build_section
 from ..i18n import tr
 from ..settings import fmt
-from .spin import NoWheelDoubleSpinBox, NoWheelComboBox
+from .spin import NoWheelDoubleSpinBox, NoWheelComboBox, UnitForm
 from .plots import SectionCanvas
 
 
@@ -64,7 +64,7 @@ class SectionEditorDialog(QDialog):
         self.cb.currentIndexChanged.connect(self._on_type)
         gv.addWidget(self.cb)
         self.form_host = QWidget()
-        self.form = QFormLayout(self.form_host)
+        self.form = UnitForm(self.form_host)
         gv.addWidget(self.form_host)
         left.addWidget(g)
         left.addStretch(1)
@@ -238,11 +238,11 @@ class SectionEditorDialog(QDialog):
             if t == "direct":            # přímé charakteristiky (A [mm²], I [mm⁴])
                 sp.setRange(0.0, 1e12)
                 sp.setDecimals(1)
-                sp.setSuffix(" mm²" if key == "A" else " mm⁴")
+                sp.unit = "mm²" if key == "A" else "mm⁴"
             else:
                 sp.setRange(0.01, 1e5)
                 sp.setDecimals(2)
-                sp.setSuffix(" mm")
+                sp.unit = "mm"
             sp.setValue(val)
             sp.valueChanged.connect(lambda v, k=key: self._on_param(k, v))
             self.form.addRow(tr(label) + ":", sp)

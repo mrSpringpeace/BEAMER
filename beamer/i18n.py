@@ -559,7 +559,7 @@ EN = {
     "Hmotnost": "Mass",
     "Bodové břemeno zadané hmotností (Fz = −m·g)": "Point mass load (Fz = −m·g)",
     "hmotnost m (nebo):": "mass m (or):",
-    "Hmotnost břemene: Fz = −m·g (g = 9,80665 m/s²). Přetížení n zadej faktorem zatěžovacího stavu.":
+    "Hmotnost břemene: Fz = −m·g (g = 9.80665 m/s²). Přetížení n zadej faktorem zatěžovacího stavu.":
         "Mass of the item: Fz = −m·g (g = 9.80665 m/s²). Enter load factor n as the load-case factor.",
     "Hmotnost na metr délky: q = −m'·g (tíha dolů).": "Mass per metre of length: q = −m'·g (weight, downward).",
     "Celková hmotnost rozložená rovnoměrně na x1–x2 (q1 = q2 = −M·g/(x2−x1)). Přetížení n zadej faktorem zatěžovacího stavu.":
@@ -820,7 +820,8 @@ EN = {
     "Skladba: %d profil(ů) z knihovny. Materiál a polohu zadáš v okně skladby.":
         "Assembly: %d profile(s) from the library. Set material and position in the assembly window.",
     "úhel:": "angle:",
-    "tuhost:": "stiffness:",
+    "tuhost k_z:": "stiffness k_z:",
+    "tuhost k_y:": "stiffness k_y:",
     "vazba:": "restraint:",
     "⚠ Posouzení není dostupné": "⚠ Assessment not available",
     "(stiskněte Spočítat)": "(press Calculate)",
@@ -864,6 +865,8 @@ EN = {
     "Kombi 1": "Combo 1",
     "Spojité zatížení": "Distributed load",
     # karty Výsledky a Průřez
+    "Teplota": "Thermal",
+    "torze": "torsion",
     "Klik ukáže hodnoty v tomto místě na kartách Výsledky a Průřez.":
         "Click to show the values at this point on the Results and Section tabs.",
     "Nestabilní soustava (mechanismus / nedostatečné podepření).":

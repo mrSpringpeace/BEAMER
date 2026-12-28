@@ -15,7 +15,9 @@ from PySide6.QtGui import QColor, QPainter, QPen
 
 from ..analysis import curve_points, stress_profile
 from ..i18n import tr
-from ..settings import SETTINGS, fmt
+from ..result_text import num, pos
+from ..settings import SETTINGS
+from .schema_labels import DRAW, SchemaLabels, load_codes
 
 # ── společné zarovnání: schéma nosníku a oddělené VVÚ grafy mají stejně širokou
 #    kreslicí oblast (stejné figure-fraction okraje) a stejný x-padding, takže
@@ -102,6 +104,11 @@ class BeamAxisCanvas(MplCanvas):
         painter.end()
 
 
+def _short(value) -> str:
+    """Číslo do popisku schématu: od stovky celé, menší na tři platné číslice."""
+    return f"{value:.0f}" if abs(value) >= 100 else f"{value:.3g}"
+
+
 def _draw_schema(ax, state, result=None, show_loads=True, show_supports=True,
                  filter_by_combination=True):
     """Schéma nosníku: nosník, číslované podpory, klouby, zatížení (+popisky)
@@ -110,6 +117,7 @@ def _draw_schema(ax, state, result=None, show_loads=True, show_supports=True,
     `filter_by_combination`=False vypne filtr dle kombinace (ukáže všechna
     zadaná zatížení v původní velikosti, napříč kombinacemi)."""
     L = state.length
+    labels = SchemaLabels(ax, _PANEL)
     _title = tr("Schéma nosníku")
     try:
         _comb = state.active_combination()
@@ -142,19 +150,30 @@ def _draw_schema(ax, state, result=None, show_loads=True, show_supports=True,
     else:
         ax.plot([0, L], [0, 0], color=_INK, lw=3, solid_capstyle="round")
 
-    # dělicí čáry úseků; textové popisky jen při malém počtu úseků (jinak nečitelné)
-    show_seg_labels = len(segs) <= 8
+    from .widgets import SECTION_LABELS
+    # dělicí čáry úseků; popis se zkrátí podle toho, co se nad úsek vejde
     for j, seg in enumerate(segs):
         if j > 0:
             ax.axvline(seg.x1, color="#bbb", lw=0.8, ls=":")
-        if show_seg_labels:
-            mid = getattr(seg, "material_id", None)
-            mat = next((m for m in state.materials if m.id == mid), None)
-            mname = mat.name if mat else ""
-            ax.text((seg.x1 + seg.x2) / 2, 33, f"{tr('Úsek')} {j+1}\n{mname}\n{seg.sec1.type}",
-                    ha="center", va="top", fontsize=6.5, color="#777")
+        mid = getattr(seg, "material_id", None)
+        mat = next((m for m in state.materials if m.id == mid), None)
+        name = f"{tr('Úsek')} {j+1}"
+        full = " · ".join(t for t in (name, mat.name if mat else "",
+                                      tr(SECTION_LABELS.get(seg.sec1.type, ""))) if t)
+        labels.add_segment(seg.x1, seg.x2,
+                           (full, " · ".join(full.split(" · ")[:2]), name, str(j + 1)), "#777")
     C_LOAD, C_DIST, C_MOM, C_TOR = "#c62828", "#ef6c00", "#6a1b9a", "#00838f"
     C_REAC = "#0a7d4f"
+
+    # reakce po výpočtu patří do popisku podpory
+    solved = show_supports and result is not None and getattr(result, "is_stable", False)
+
+    def reaction_text(x):
+        rc = next((q for q in result.reactions if abs(q.x - x) < 1e-6), None) if solved else None
+        if rc is None:
+            return []
+        out = [f"{n}={_short(v)} N" for n, v in (("Rz", rc.Rz), ("Rx", rc.Rx)) if abs(v) > 1e-6]
+        return out + ([f"M={_short(rc.Ry)} N·mm"] if abs(rc.Ry) > 1e-6 else [])
 
     # podpory + čísla
     for i, s in enumerate(state.supports if show_supports else []):
@@ -173,16 +192,14 @@ def _draw_schema(ax, state, result=None, show_loads=True, show_supports=True,
         else:
             ax.plot(s.x, 0, "o", color="#2e7d32", ms=10)
             ax.plot(s.x, -6, "_", color="#2e7d32", ms=14)
+        parts = reaction_text(s.x)
         if abs(getattr(s, "settlement", 0.0)) > 1e-9:   # předepsaný posun
-            ax.annotate(f"Δ={s.settlement:.2g}", xy=(s.x, 0), textcoords="offset points",
-                        xytext=(6, -22), fontsize=6.5, color="#8e24aa")
+            parts.append(f"Δ={s.settlement:.2g} mm")
         if abs(getattr(s, "gap", 0.0)) > 1e-9:          # vůle (kontakt)
-            ax.annotate(f"vůle ±{s.gap:.2g}", xy=(s.x, 0), textcoords="offset points",
-                        xytext=(6, -22), fontsize=6.5, color="#00838f")
-        ax.annotate(str(i + 1), xy=(s.x, 0), textcoords="offset points",
-                    xytext=(0, -16), ha="center", va="center",
-                    fontsize=8, fontweight="bold", color="#1565c0",
-                    bbox=dict(boxstyle="circle,pad=0.2", fc=_PANEL, ec="#1565c0", lw=1.2))
+            parts.append(f"{tr('vůle')} ±{s.gap:.2g} mm")
+        number = chr(0x2460 + i) if i < 20 else f"({i + 1})"
+        labels.add("below", s.x, -4, "  ".join([number, ", ".join(parts)]).rstrip(),
+                   C_REAC if solved else "#1565c0", number, bold=True)
     # klouby
     for h in state.hinges:
         ax.plot(h.x, 0, "o", mfc=_PANEL, mec="#c62828", ms=8)
@@ -193,11 +210,7 @@ def _draw_schema(ax, state, result=None, show_loads=True, show_supports=True,
         ax.axvline(cp.x, color=C_CP, lw=1.0, ls=(0, (4, 3)), alpha=0.7)
         ax.plot(cp.x, 0, "D", mfc=_PANEL, mec=C_CP, ms=6)
         lbl = cp.name.strip() if (cp.name and cp.name.strip()) else f"K{k+1}"
-        ax.annotate(lbl, xy=(cp.x, 0), textcoords="offset points",
-                    xytext=(0, -28), ha="center", va="top",
-                    fontsize=7, color=C_CP,
-                    bbox=dict(boxstyle="round,pad=0.15", fc=_PANEL,
-                              ec=C_CP, alpha=0.9, lw=0.6))
+        labels.add("below", cp.x, 0, lbl, C_CP)
 
     # měřítko spojitého zatížení: max |q| → pevná amplituda (společné pro všechny)
     dloads = [ld for ld in state.loads if ld.type == "distributed"]
@@ -219,8 +232,7 @@ def _draw_schema(ax, state, result=None, show_loads=True, show_supports=True,
     def flen(val):
         return FLOOR_F + (AMP_F - FLOOR_F) * math.sqrt(min(1.0, abs(val) / Fmax))
 
-    # počitadla popisků dle typu (F1, q1, M1, T1 …)
-    cnt = {"F": 0, "q": 0, "M": 0, "T": 0}
+    codes = load_codes(state.loads)
 
     # zatížení – šipka KONČÍ (hrot) v působišti na nosníku; +Fz míří nahoru
     for ld in (state.loads if show_loads else []):
@@ -239,43 +251,35 @@ def _draw_schema(ax, state, result=None, show_loads=True, show_supports=True,
         if abs(Fy) > 1e-9:
             ax.plot(ld.x, 9, "o", mfc="none", mec="#00838f", ms=9)
             ax.plot(ld.x, 9, "x", color="#00838f", ms=7)
-            ax.annotate(f"Fy={Fy:.0f} N", xy=(ld.x, 9), textcoords="offset points",
-                        xytext=(7, 0), fontsize=6.5, color="#00838f", va="center")
-        if abs(Mz) > 1e-9:
-            ax.annotate(f"Mz={Mz:.0f}", xy=(ld.x, 12), textcoords="offset points",
-                        xytext=(7, 6), fontsize=6.5, color="#00838f")
         qy1 = getattr(ld, "qy1", 0.0) * m
         qy2 = getattr(ld, "qy2", 0.0) * m
         if ld.type == "distributed" and (abs(qy1) > 1e-9 or abs(qy2) > 1e-9):
             # vodorovné spojité zatížení – boční pohled je neukáže, proto pás
             # se značkami ⊗ nad nosníkem
-            xm = (ld.x1 + ld.x2) / 2
             for k in range(5):
                 xi = ld.x1 + (ld.x2 - ld.x1) * k / 4
                 ax.plot(xi, 7, "o", mfc="none", mec="#00838f", ms=6)
                 ax.plot(xi, 7, "x", color="#00838f", ms=4)
-            ax.annotate(f"qy={qy1:.1f}→{qy2:.1f} N/mm", xy=(xm, 7),
-                        textcoords="offset points", xytext=(0, 8),
-                        ha="center", fontsize=6.5, color="#00838f")
 
-        if ld.type == "point_force" and (abs(Fz) > 1e-9 or abs(Fx) > 1e-9):
-            cnt["F"] += 1; code = f"F{cnt['F']}"
-        elif ld.type == "distributed":
-            cnt["q"] += 1; code = f"q{cnt['q']}"
-        elif ld.type == "moment":
-            cnt["M"] += 1; code = f"M{cnt['M']}"
-        elif ld.type == "torsion":
-            cnt["T"] += 1; code = f"T{cnt['T']}"
-        else:
-            code = ""
+        code = codes.get(id(ld), "")
 
+        if ld.type == "point_force":
+            forces = [(n, v) for n, v in (("Fz", Fz), ("Fy", Fy), ("Fx", Fx)) if abs(v) > 1e-9]
+            if [n for n, _ in forces] == ["Fz"]:
+                text = f"{_short(Fz)} N"
+            else:
+                text = ", ".join(f"{n}={_short(v)}" for n, v in forces) + " N"
+            if forces:
+                tip = -flen(Fz) if Fz > 1e-9 else flen(Fz) if Fz < -1e-9 else 2.0
+                labels.add("below" if Fz > 1e-9 else "above", ld.x, tip, f"{code}  {text}", C_LOAD, code)
+            if abs(Fx) > 1e-9:          # osová síla: vodorovná šipka s hrotem v působišti
+                ax.annotate("", xy=(ld.x, 0), xytext=(ld.x - math.copysign(1.5 * alen, Fx), 0),
+                            arrowprops=dict(arrowstyle="-|>", color=C_LOAD, lw=1.6))
         if ld.type == "point_force" and abs(Fz) > 1e-9:
             up = Fz > 0
             tail = -flen(Fz) if up else flen(Fz)   # hrot v (x,0), ocas opačně ke směru
             ax.annotate("", xy=(ld.x, 0), xytext=(ld.x, tail),
                         arrowprops=dict(arrowstyle="-|>", color=C_LOAD, lw=1.6))
-            ax.text(ld.x, tail + (-2 if up else 2), f"{code}\n{Fz:.0f} N",
-                    ha="center", va="top" if up else "bottom", fontsize=6.5, color=C_LOAD)
         elif ld.type == "distributed":
             # lichoběžník: výška ∝ q, +q nahoru. Profil na opačné straně než síla,
             # šipky míří k nosníku. Při změně znaménka profil prochází nosníkem.
@@ -294,10 +298,14 @@ def _draw_schema(ax, state, result=None, show_loads=True, show_supports=True,
                 if abs(yi) > 0.6:
                     ax.annotate("", xy=(xi, 0), xytext=(xi, yi),
                                 arrowprops=dict(arrowstyle="-|>", color=C_DIST, lw=0.8))
-            ax.text(x1, y1 + (2 if y1 >= 0 else -2), f"{code}: {q1:.1f}", ha="center",
-                    va="bottom" if y1 >= 0 else "top", fontsize=6.5, color=C_DIST)
-            ax.text(x2, y2 + (2 if y2 >= 0 else -2), f"{q2:.1f} N/mm", ha="center",
-                    va="bottom" if y2 >= 0 else "top", fontsize=6.5, color=C_DIST)
+            parts = [f"{_short(q1)} N/mm" if abs(q1 - q2) < 1e-12
+                     else f"{_short(q1)}→{_short(q2)} N/mm"] if abs(q1) + abs(q2) > 1e-12 else []
+            if abs(qy1) > 1e-9 or abs(qy2) > 1e-9:
+                parts.append(f"qy={_short(qy1)} N/mm" if abs(qy1 - qy2) < 1e-12
+                             else f"qy={_short(qy1)}→{_short(qy2)} N/mm")
+            y_mid = (y1 + y2) / 2
+            labels.add("above" if y_mid >= 0 else "below", (x1 + x2) / 2, y_mid,
+                       f"{code}  {', '.join(parts)}".rstrip(), C_DIST, code)
         elif ld.type == "self_weight":
             # vlastní tíha: samostatný šrafovaný pás pevné výšky (q je obvykle
             # řádově menší než ostatní spojitá zatížení – v jejich měřítku by zanikla)
@@ -318,14 +326,7 @@ def _draw_schema(ax, state, result=None, show_loads=True, show_supports=True,
                 txt += f" {M * m:.3g} kg" if abs(m - 1.0) < 1e-12 else                     f" {M:.3g} kg ×{m:g}"
             except Exception:
                 pass
-            # popisek pod nosník – nad ním bývá profil ostatních spojitých zatížení
-            ax.text((x1 + x2) / 2, -3, txt, ha="center", va="top",
-                    fontsize=6.5, color=C_DIST)
-        elif ld.type == "point_force" and abs(Fx) > 1e-9:
-            dx = -flen(Fx) if Fx > 0 else flen(Fx)
-            ax.annotate("", xy=(ld.x, 0), xytext=(ld.x + dx, 0),
-                        arrowprops=dict(arrowstyle="-|>", color=C_LOAD, lw=1.6))
-            ax.text(ld.x, 5, code, ha="center", fontsize=6.5, color=C_LOAD)
+            labels.add("above", (x1 + x2) / 2, H, txt, C_DIST, "G")
         elif ld.type == "moment":
             # svislá čára + dvě vodorovné šipky (silová dvojice) dle orientace
             H = 15.0
@@ -335,19 +336,21 @@ def _draw_schema(ax, state, result=None, show_loads=True, show_supports=True,
                         arrowprops=dict(arrowstyle="-|>", color=C_MOM, lw=1.6))
             ax.annotate("", xy=(ld.x + sgn*alen, -H), xytext=(ld.x, -H),
                         arrowprops=dict(arrowstyle="-|>", color=C_MOM, lw=1.6))
-            ax.text(ld.x, H + 3, f"{code}  {My:.0f}", ha="center", fontsize=6.5, color=C_MOM)
+            moments = [(n, v) for n, v in (("My", My), ("Mz", Mz)) if abs(v) > 1e-9]
+            text = _short(My) if [n for n, _ in moments] == ["My"] else ", ".join(
+                f"{n}={_short(v)}" for n, v in moments)
+            labels.add("above", ld.x, H, f"{code}  {text} N·mm", C_MOM, code)
         elif ld.type == "torsion":
             ax.plot(ld.x, 0, "D", color=C_TOR, ms=6)
-            ax.text(ld.x, 6, f"{code}  Mk={Mx:.0f}", ha="center", fontsize=6.5, color=C_TOR)
+            labels.add("above", ld.x, 0, f"{code}  Mk={_short(Mx)} N·mm", C_TOR, code)
         elif ld.type == "thermal":
             # teplota: barevný pás těsně nad nosníkem (červená ohřev / modrá chladnutí)
             c_th = "#d84315" if dT >= 0 else "#1565c0"
             ax.fill_between([ld.x1, ld.x2], 2.0, 5.0, color=c_th, alpha=0.35, lw=0)
             lbl = f"ΔT={dT:+.0f} °C"
             if abs(dTg) > 1e-9:
-                lbl += f"\ngrad {dTg:+.0f} °C"
-            ax.text((ld.x1 + ld.x2) / 2, 6.5, lbl,
-                    ha="center", fontsize=6.5, color=c_th)
+                lbl += f", grad {dTg:+.0f} °C"
+            labels.add("above", (ld.x1 + ld.x2) / 2, 5.0, lbl, c_th, "ΔT")
 
     # deformovaný tvar (po výpočtu) – w(x) škálované na čitelnou amplitudu
     if result is not None and getattr(result, "is_stable", False) and result.points:
@@ -358,10 +361,11 @@ def _draw_schema(ax, state, result=None, show_loads=True, show_supports=True,
             amp = 16.0
             ax.plot(xw, ww / wmax * amp, color="#7b1fa2", lw=1.6, ls="--",
                     label=tr("deformovaný tvar"))
-            ax.legend(loc="upper right", fontsize=7, framealpha=0.85)
+            ax.legend(loc="lower right", bbox_to_anchor=(1.0, 1.0), borderaxespad=0.1,
+                      fontsize=7, frameon=False)
 
     # reakce (po výpočtu) – patří k podporám, skryjí se s nimi
-    if show_supports and result is not None and getattr(result, "is_stable", False):
+    if solved:
         for rc in result.reactions:
             if abs(rc.Rz) > 1e-6:
                 up = rc.Rz > 0
@@ -370,21 +374,16 @@ def _draw_schema(ax, state, result=None, show_loads=True, show_supports=True,
                 head = -2 if up else 2
                 ax.annotate("", xy=(rc.x, head), xytext=(rc.x, tail),
                             arrowprops=dict(arrowstyle="-|>", color=C_REAC, lw=1.8))
-                ax.text(rc.x, tail + (-2 if up else 2), f"Rz={rc.Rz:.0f} N",
-                        ha="center", va="top" if up else "bottom",
-                        fontsize=6.5, color=C_REAC, fontweight="bold")
             if abs(rc.Rx) > 1e-6:
-                dx = 32 if rc.Rx > 0 else -32
+                dx = math.copysign(1.5 * alen, rc.Rx)
                 ax.annotate("", xy=(rc.x, 0), xytext=(rc.x + dx, 0),
                             arrowprops=dict(arrowstyle="-|>", color=C_REAC, lw=2.0))
-            if abs(rc.Ry) > 1e-6:
-                ax.text(rc.x, 10, f"M={rc.Ry:.0f}", ha="center", fontsize=7,
-                        color=C_REAC, fontweight="bold")
 
-    ax.set_ylim(-42, 38)
+    ax.set_ylim(-DRAW, DRAW)
     ax.set_yticks([])
     ax.set_xlim(-X_PAD * L, (1 + X_PAD) * L)
     ax.grid(True, axis="x", alpha=0.3)
+    return labels
 
 
 def _draw_schema_axo(ax, state, result=None, show_loads=True, show_supports=True,
@@ -644,20 +643,32 @@ def _draw_schema_axo(ax, state, result=None, show_loads=True, show_supports=True
     ax.margins(0.06)
 
 
-def _annotate_extremes(ax, x, arr, color):
-    """Vyznačí maximum a minimum křivky s číselnou hodnotou."""
-    if len(arr) == 0:
-        return
-    rng = float(np.nanmax(arr) - np.nanmin(arr))
-    if rng < 1e-12 and abs(float(np.nanmax(arr))) < 1e-12:
-        return
-    for idx, va in ((int(np.nanargmax(arr)), "bottom"), (int(np.nanargmin(arr)), "top")):
-        xv, yv = x[idx], arr[idx]
-        ax.plot(xv, yv, "o", color=color, ms=4)
-        ax.annotate(f"{fmt(yv)}\n@ x={xv:.1f}", xy=(xv, yv), textcoords="offset points",
-                    xytext=(0, 6 if va == "bottom" else -6), ha="center", va=va,
-                    fontsize=7, color=color,
-                    bbox=dict(boxstyle="round,pad=0.15", fc=_PANEL, ec=color, alpha=0.85, lw=0.6))
+def _extremes(x, arr):
+    """((x, max), (x, min)); na vodorovném úseku jeho začátek."""
+    slack = 1e-9 * float(np.nanmax(np.abs(arr)))
+    top, low = float(np.nanmax(arr)), float(np.nanmin(arr))
+    i, j = int(np.argmax(arr >= top - slack)), int(np.argmax(arr <= low + slack))
+    return (float(x[i]), top), (float(x[j]), low)
+
+
+def _extremes_text(x, arr) -> str:
+    (xa, a), (xb, b) = _extremes(x, arr)
+    return f"▲ max {num(a)} (x = {pos(xa)})    ▼ min {num(b)} (x = {pos(xb)})"
+
+
+def _mark_extremes(ax, x, arr, color):
+    """Značky ▲▼ v místě maxima a minima; hodnoty patří do legendy, ne na křivku."""
+    for (xv, yv), marker in zip(_extremes(x, arr), "^v"):
+        ax.plot(xv, yv, marker, color=color, ms=5, clip_on=False, zorder=5)
+
+
+def _title_with_extremes(ax, title, x, arr, color):
+    """Nad grafem název a pod ním legenda s extrémy."""
+    ax.set_title(title, fontsize=8, loc="left", pad=13)
+    ax.annotate(_extremes_text(x, arr), xy=(0, 1), xycoords="axes fraction",
+                xytext=(0, 3), textcoords="offset points", fontsize=7, color=color)
+    ax.yaxis.set_offset_position("right")       # násobitel osy (1e6) mimo legendu
+    _mark_extremes(ax, x, arr, color)
 
 
 def draw_buckling_mode(ax, state, be):
@@ -705,9 +716,30 @@ class BucklingCanvas(BeamAxisCanvas):
 
 class SchemaCanvas(BeamAxisCanvas):
     """Samostatné plátno se schématem nosníku (vstup + reakce)."""
+    height_wanted = Signal(int)          # výška, do které se vejdou plné popisky [px]
 
     def __init__(self):
         super().__init__(figsize=(6, 2.4))
+        self._labels = None
+        self._wanted = 0
+        self.mpl_connect("resize_event", lambda _event: self._arrange())
+
+    def _arrange(self):
+        """Popisky a okraje podle velikosti okna; plátno si řekne o potřebnou výšku."""
+        if self._labels is None:
+            return
+        height = 72.0 * self.fig.get_figheight()        # [pt]
+        top, bottom = 18.0, 30.0                        # titulek, popis osy x
+        if height < top + bottom + 20.0:
+            return
+        self.fig.subplots_adjust(left=ALIGN_LEFT, right=ALIGN_RIGHT,
+                                 top=1.0 - top / height, bottom=bottom / height)
+        needed = self._labels.arrange(self.fig, self.get_renderer(), height - top - bottom)
+        logical = self.fig.dpi / 72.0 / self.device_pixel_ratio
+        wanted = math.ceil((needed + top + bottom) * logical)
+        if wanted != self._wanted:
+            self._wanted = wanted
+            self.height_wanted.emit(wanted)
 
     def plot(self, state, result=None, show_loads=True, show_supports=True,
              filter_by_combination=True, axo=False):
@@ -715,6 +747,7 @@ class SchemaCanvas(BeamAxisCanvas):
         # pevné okraje (shodné s VVÚ grafy) → nosník lícuje s křivkami;
         # None odebere layout engine (umožní subplots_adjust)
         self.fig.set_layout_engine(None)
+        self._labels = None
         ax = self.fig.add_subplot(111)
         if axo:
             _draw_schema_axo(ax, state, result, show_loads=show_loads,
@@ -722,15 +755,15 @@ class SchemaCanvas(BeamAxisCanvas):
                              filter_by_combination=filter_by_combination)
             self.fig.subplots_adjust(left=0.02, right=0.98, top=0.86, bottom=0.04)
         else:
-            _draw_schema(ax, state, result, show_loads=show_loads,
+            labels = _draw_schema(ax, state, result, show_loads=show_loads,
                          show_supports=show_supports,
                          filter_by_combination=filter_by_combination)
             ax.set_xlabel("x [mm]", fontsize=8)
             # Svislé rozmístění je schematické (délky šipek a deformace
             # jsou normalizované), proto označ pouze směr bez jednotky [mm].
             ax.set_ylabel("z", fontsize=8)
-            self.fig.subplots_adjust(left=ALIGN_LEFT, right=ALIGN_RIGHT,
-                                     top=0.80, bottom=0.28)
+            self._labels = labels
+            self._arrange()
         self.draw()
 
 
@@ -818,16 +851,14 @@ class BeamDiagramCanvas(BeamAxisCanvas):
             ax.axhline(0, color="#999", lw=0.8)
             ax.plot(x, arr, color=color, lw=1.4)
             ax.fill_between(x, arr, 0, color=color, alpha=0.15)
-            _annotate_extremes(ax, x, arr, color)
-            ax.set_title(title, fontsize=8, loc="left")
+            _title_with_extremes(ax, title, x, arr, color)
             ax.set_ylabel(ylabel, fontsize=8)
             ax.grid(True, alpha=0.3)
             ax.tick_params(labelsize=7)
-            # headroom: nahoře víc (aby se popisek maxima vešel pod titulek)
             amin = min(float(np.nanmin(arr)), 0.0)
             amax = max(float(np.nanmax(arr)), 0.0)
             span = (amax - amin) or 1.0
-            ax.set_ylim(amin - 0.12 * span, amax + 0.24 * span)
+            ax.set_ylim(amin - 0.08 * span, amax + 0.08 * span)
         # shodné okraje + x-rozsah jako schéma → svislé lícování nosníku a křivek
         axes[-1].set_xlim(-X_PAD * xL, (1 + X_PAD) * xL)
         axes[-1].set_xlabel("x [mm]", fontsize=8)
@@ -885,7 +916,7 @@ class BeamDiagramCanvas(BeamAxisCanvas):
                 ax_w.tick_params(axis="y", labelsize=7, labelcolor=C_w)
             if self._nonzero(d["phi"]):
                 ax_p = ax.twinx()
-                ax_p.spines["right"].set_position(("outward", off))
+                ax_p.spines["right"].set_position(("outward", off)); off += 64
                 lines += ax_p.plot(x, d["phi"], color=C_p, lw=1.2, ls=":", label="φ [rad]")
                 ax_p.set_ylabel(tr("Pootočení φ [rad]"), fontsize=8, color=C_p)
                 ax_p.tick_params(axis="y", labelsize=7, labelcolor=C_p)
@@ -898,8 +929,11 @@ class BeamDiagramCanvas(BeamAxisCanvas):
                 ax_t.tick_params(axis="y", labelsize=7, labelcolor="#f9a825")
 
         if lines:
-            ax.legend(lines, [ln.get_label() for ln in lines], fontsize=7,
-                      loc="upper center", ncol=3, framealpha=0.9)
+            for ln in lines:
+                _mark_extremes(ln.axes, x, ln.get_ydata(), ln.get_color())
+            self.fig.legend(lines, [f"{ln.get_label()}   {_extremes_text(x, ln.get_ydata())}"
+                                    for ln in lines],
+                            fontsize=7, loc="outside lower left", frameon=False)
         ax.set_title(tr("Vnitřní účinky"), fontsize=9, loc="left")
 
 
@@ -941,14 +975,13 @@ class StressAlongCanvas(BeamAxisCanvas):
             ax.axhline(0, color="#999", lw=0.8)
             ax.plot(x, arr, color=color, lw=1.4)
             ax.fill_between(x, arr, 0, color=color, alpha=0.15)
-            _annotate_extremes(ax, x, arr, color)
-            ax.set_title(title, fontsize=8, loc="left")
+            _title_with_extremes(ax, title, x, arr, color)
             ax.set_ylabel(ylabel, fontsize=8)
             ax.grid(True, alpha=0.3)
             ax.tick_params(labelsize=7)
             amax = max(float(np.nanmax(arr)), 0.0)
             span = amax or 1.0
-            ax.set_ylim(-0.05 * span, amax + 0.24 * span)   # napětí ≥ 0 (obálka)
+            ax.set_ylim(-0.05 * span, amax + 0.08 * span)   # napětí ≥ 0 (obálka)
         axes[-1].set_xlim(-X_PAD * xL, (1 + X_PAD) * xL)
         axes[-1].set_xlabel("x [mm]", fontsize=8)
         self.fig.subplots_adjust(left=ALIGN_LEFT, right=ALIGN_RIGHT,
@@ -1221,18 +1254,13 @@ class StressCanvas(MplCanvas):
             ax.axvline(0, color="#999", lw=0.8)
             ax.plot(arr, z, color=color, lw=1.5)
             ax.fill_betweenx(z, arr, 0, color=color, alpha=0.15)
-            ax.set_title(title, fontsize=8)
             ax.set_xlabel(title, fontsize=8)
             ax.grid(True, alpha=0.3)
             ax.tick_params(labelsize=7)
-            # legenda min/max přímo v grafu
             fin = arr[np.isfinite(arr)]
             if fin.size:
-                ax.text(0.03, 0.98, f"max {fmt(float(fin.max()))}\nmin {fmt(float(fin.min()))}",
-                        transform=ax.transAxes, va="top", ha="left", fontsize=6.5,
-                        color=color,
-                        bbox=dict(boxstyle="round,pad=0.2", fc=_PANEL, ec=color,
-                                  alpha=0.85, lw=0.6))
+                ax.set_title(f"max {num(float(fin.max()))}\nmin {num(float(fin.min()))}",
+                             fontsize=7, loc="left", color=color)
         axes[0].set_ylabel(tr("z [mm od těžiště]"), fontsize=8)
         self.fig.suptitle(f"{tr('Napjatost')}  (M={M:.0f} N·mm, V={V:.0f} N)", fontsize=9)
         self.draw()
@@ -1309,24 +1337,15 @@ class MarginCanvas(BeamAxisCanvas):
         ]
         for arr, color, label in curves:
             if not np.all(np.isnan(arr)):
-                ax.plot(x, arr, color=color, lw=1.6, label=label)
+                j = int(np.nanargmin(arr))
+                ax.plot(x, arr, color=color, lw=1.6,
+                        label=f"{label}   ▼ min {num(arr[j])} (x = {pos(x[j])})")
+                ax.plot(x[j], arr[j], "v", color=color, ms=6)
         ax.axhline(1.0, color="#c62828", lw=1.0, ls="--", label="RF = 1")
 
         # červené podbarvení podle skutečně řídicího RF včetně lokální stability
         rf_min = clean([m.RF for m in margins])
         ax.fill_between(x, rf_min, 1.0, where=(rf_min < 1.0), color="#c62828", alpha=0.3)
-
-        # popisky minim všech dostupných křivek
-        for arr, color, lbl in curves:
-            if np.all(np.isnan(arr)):
-                continue
-            j = int(np.nanargmin(arr))
-            yv = float(arr[j])
-            ax.plot(x[j], yv, "o", color=color, ms=5)
-            ax.annotate(f"{lbl},min = {fmt(yv)}", xy=(x[j], yv),
-                        textcoords="offset points", xytext=(0, 8), ha="center",
-                        fontsize=7, color=color,
-                        bbox=dict(boxstyle="round,pad=0.2", fc=_PANEL, ec=color, alpha=0.9, lw=0.6))
 
         # adaptivní strop osy: RF u podpor/konců vystřeluje (σ→0 → RF→∞).
         # Strop volíme z PERCENTILU řídicí křivky (ne z poměru k minimu), takže
@@ -1351,5 +1370,5 @@ class MarginCanvas(BeamAxisCanvas):
         ax.set_title(title, fontsize=9)
         ax.grid(True, alpha=0.3)
         ax.tick_params(labelsize=7)
-        ax.legend(fontsize=7, ncol=3, loc="upper right")
+        self.fig.legend(fontsize=7, loc="outside lower left", frameon=False)
         self.draw()

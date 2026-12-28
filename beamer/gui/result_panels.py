@@ -18,12 +18,9 @@ from .spin import NoWheelComboBox, NoWheelDoubleSpinBox
 
 
 def system_decimal() -> str:
-    """Desetinný oddělovač Windows; s ním Excel pozná vložené hodnoty jako čísla."""
+    """Desetinný oddělovač Windows. Karty ukazují tečku, do schránky ale musí jít
+    tento: český Excel by z vložené „1.5" udělal datum."""
     return QLocale.system().decimalPoint() or "."
-
-
-def _local(value) -> str:
-    return num(value).replace(".", system_decimal())
 
 
 class TableText(QTextEdit):
@@ -43,7 +40,7 @@ class TableText(QTextEdit):
 
     def set_rows(self, rows):
         """Řádky buněk; pozice v textu zůstane, aby výběr místa neskákal."""
-        self._show(to_text(rows, system_decimal()), rows)
+        self._show(to_text(rows), rows)
 
     def set_text(self, text):
         self._show(text, None)
@@ -81,11 +78,16 @@ class TableText(QTextEdit):
 
     def createMimeDataFromSelection(self):
         data = QMimeData()
-        data.setText(self.textCursor().selection().toPlainText())
+        data.setText(self._for_clipboard(self.textCursor().selection().toPlainText()))
         return data
 
     def copy_all(self):
-        QApplication.clipboard().setText(self.toPlainText())
+        QApplication.clipboard().setText(self._for_clipboard(self.toPlainText()))
+
+    def _for_clipboard(self, text):
+        if self._rows is None:              # protokol je text, ne tabulka pro Excel
+            return text
+        return to_text([line.split("\t") for line in text.split("\n")], system_decimal())
 
 
 class PlacePicker(QWidget):
@@ -351,10 +353,8 @@ class SectionPanel(QWidget):
         self._fill_places(state, place, parts)
         self.picker.show_place(place, length)
         status = reserve_status(place)
-        value = f"RF {_local(d['RF'])}" if status.available else "RF —"
-        x = pos(place.x)
-        self._set_band("ok" if status.ok else "bad", value,
-                       status.text.replace(x, x.replace(".", system_decimal())))
+        value = f"RF {num(d['RF'])}" if status.available else "RF —"
+        self._set_band("ok" if status.ok else "bad", value, status.text)
         self.section_canvas.plot(d["section"])
         if status.available:
             self.stress_canvas.plot(
@@ -371,7 +371,7 @@ class SectionPanel(QWidget):
         from ..sections_along import normalized_segments, segments_at
         items = [(tr("⚑ Kritický řez (celý nosník)"), ("crit",))]
         for p in parts:
-            rf = f"RF {_local(p['crit'].RF)}" if p["crit"] else "RF —"
+            rf = f"RF {num(p['crit'].RF)}" if p["crit"] else "RF —"
             items.append((f"{tr('Úsek')} {p['idx'] + 1} ({p['x1']:.0f}–{p['x2']:.0f}) · "
                           f"{p['material']} · {rf}", ("seg", p["idx"])))
         segs = normalized_segments(state)
@@ -387,7 +387,7 @@ class SectionPanel(QWidget):
             else:
                 items.append((label + ")", ("cp", float(cp.x), None)))
         if place.key[0] == "x":
-            items.append((f"{tr('Zadané místo')} x = {pos(place.x).replace('.', system_decimal())}", place.key))
+            items.append((f"{tr('Zadané místo')} x = {pos(place.x)}", place.key))
         self.place_cb.blockSignals(True)
         self.place_cb.clear()
         for text, key in items:

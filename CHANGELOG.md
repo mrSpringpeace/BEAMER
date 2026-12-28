@@ -12,13 +12,23 @@ Version format: **X.XX**
   the first segment) and shows the RF, section loads and stresses first. Any x
   can be chosen; section properties are shown on request.
 - Both tabs are plain tab-separated text: select with the mouse or press "Copy
-  all" and paste into Excel. Numbers use the Windows decimal separator.
+  all" and paste into Excel.
 - **Click the beam drawing or any chart along the beam** to see the values at
   that point on both tabs. The click snaps to supports, loads, segment
   boundaries and extremes; at a force jump the worse side is chosen. A dashed
   line marks the point in all charts (not in exported pictures). The
   axonometric view is not clickable.
 - The Section tab shows the RF along the beam above the section.
+- **Numbers always use a decimal point**, in fields and on the result tabs. A
+  comma can still be typed. Copied values use the Windows separator so that
+  Excel reads them as numbers.
+- **Units moved out of the input fields** to their labels. All cards of the left
+  panel now fit its default width; supports have one field per line.
+- **Beam drawing:** one label per load and support, arranged in rows that do not
+  overlap. When there is little room, labels shrink to codes (F1, q2), which
+  the load list on the left shows too.
+- **Maxima and minima moved from the curves to a legend** above or below each
+  chart; the curves only carry small markers.
 - Changing an input clears all computed results at once, not just two tables.
 - Fixed: up to 0.5 mm to the right of a force jump, the Report tab and control
   points showed a mix of the values on both sides.

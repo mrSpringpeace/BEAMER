@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QDialog, QVBoxLayout, QHBoxLayout, QFormLayout, QLabel, QLineEdit,
+    QDialog, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
     QListWidget, QListWidgetItem, QPushButton, QMessageBox, QMenu,
     QDialogButtonBox, QWidget, QSplitter,
 )
@@ -20,17 +20,16 @@ from PySide6.QtWidgets import (
 from .. import library
 from ..i18n import tr
 from ..model import Material, new_id
-from .spin import NoWheelDoubleSpinBox
+from .spin import NoWheelDoubleSpinBox, UnitForm
 
 
-def _spin(val, mn=0.0, mx=1e6, step=1.0, dec=0, suffix=""):
+def _spin(val, mn=0.0, mx=1e6, step=1.0, dec=0, unit=""):
     sp = NoWheelDoubleSpinBox()
     sp.setRange(mn, mx)
     sp.setDecimals(dec)
     sp.setSingleStep(step)
     sp.setValue(val)
-    if suffix:
-        sp.setSuffix(suffix)
+    sp.unit = unit
     sp.setMaximumWidth(150)
     return sp
 
@@ -101,7 +100,7 @@ class MaterialLibraryDialog(QDialog):
         rv = QVBoxLayout(right)
         rv.setContentsMargins(6, 0, 0, 0)
         self.form_host = QWidget()
-        self.form = QFormLayout(self.form_host)
+        self.form = UnitForm(self.form_host)
         self.form.setContentsMargins(0, 0, 0, 0)
         rv.addWidget(self.form_host)
         hint = QLabel(tr("Změny se ukládají hned. Úprava knihovny nemění "
@@ -268,9 +267,9 @@ class MaterialLibraryDialog(QDialog):
         self.form.addRow(tr("Název:"), name)
 
         for attr, label, suf, dec, step in [
-            ("E", "E", " MPa", 0, 1000), ("G", "G", " MPa", 0, 1000),
-            ("nu", "ν", "", 3, 0.01), ("Re", "Re (mez kluzu)", " MPa", 0, 5),
-            ("Rm", "Rm (pevnost)", " MPa", 0, 5), ("rho", "ρ", " g/cm³", 3, 0.05),
+            ("E", "E", "MPa", 0, 1000), ("G", "G", "MPa", 0, 1000),
+            ("nu", "ν", "", 3, 0.01), ("Re", "Re (mez kluzu)", "MPa", 0, 5),
+            ("Rm", "Rm (pevnost)", "MPa", 0, 5), ("rho", "ρ", "g/cm³", 3, 0.05),
         ]:
             sp = _spin(getattr(m, attr), 0, 1e6, step, dec, suf)
             sp.valueChanged.connect(
@@ -278,7 +277,7 @@ class MaterialLibraryDialog(QDialog):
             self.form.addRow(tr(label) + ":", sp)
 
         asp = _spin((getattr(m, "alpha", 12e-6) or 0.0) * 1e6, 0, 1e3, 0.5, 2,
-                    " ×10⁻⁶/°C")
+                    "10⁻⁶/°C")
         asp.valueChanged.connect(
             lambda val, mm=m: (setattr(mm, "alpha", val * 1e-6), self._save()))
         self.form.addRow(tr("α (roztažnost):"), asp)
@@ -290,7 +289,7 @@ class MaterialLibraryDialog(QDialog):
             ("Fsu", tr("Fsu (mez ve smyku):"),
              tr("0 = nezadáno → von Mises z Rm")),
         ]:
-            sp = _spin(getattr(m, attr, None) or 0.0, 0, 1e6, 5, 0, " MPa")
+            sp = _spin(getattr(m, attr, None) or 0.0, 0, 1e6, 5, 0, "MPa")
             sp.setToolTip(tip)
             sp.valueChanged.connect(
                 lambda val, a=attr, mm=m: (setattr(mm, a, val if val > 0 else None),
