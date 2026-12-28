@@ -107,7 +107,7 @@ def test_both_cards_share_one_place(show):
     assert w.section_panel._place.d["V"] == pytest.approx(-1800.0)
     assert w.overview_panel.picker.sides["vpravo"].isChecked()
     w.overview_panel.btn_section.click()
-    assert w.center_tabs.currentWidget() is w.section_panel
+    assert w.center_tabs.currentWidget() is w._section_tab
 
 
 def test_full_protocol_is_unchanged_report(show):

@@ -4,8 +4,8 @@ from __future__ import annotations
 from PySide6.QtCore import QLocale, QMimeData, Qt, Signal
 from PySide6.QtGui import QFontMetricsF, QTextBlockFormat, QTextCursor, QTextOption
 from PySide6.QtWidgets import (
-    QApplication, QButtonGroup, QCheckBox, QHBoxLayout, QLabel, QPushButton,
-    QSplitter, QTextEdit, QVBoxLayout, QWidget,
+    QApplication, QButtonGroup, QCheckBox, QFrame, QHBoxLayout, QLabel,
+    QPushButton, QScrollArea, QSizePolicy, QSplitter, QTextEdit, QVBoxLayout, QWidget,
 )
 
 from ..i18n import tr
@@ -137,6 +137,21 @@ class PlacePicker(QWidget):
             b.setChecked(two and place.d["seg_side"] == side)
 
 
+def scrollable(panel) -> QScrollArea:
+    """Karta s posuvníkem: na malé ploše (300 % měřítko) se nesmí prvky překrýt."""
+    area = QScrollArea()
+    area.setWidgetResizable(True)
+    area.setFrameShape(QFrame.NoFrame)
+    area.setWidget(panel)
+    return area
+
+
+def _fill_height(widget, minimum):
+    """Vyplní zbylou výšku; do požadované výšky karty se počítá jen minimum."""
+    widget.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Ignored)
+    widget.setMinimumHeight(minimum)
+
+
 def _copy_button(text):
     b = QPushButton()
     b.clicked.connect(text.copy_all)
@@ -185,6 +200,7 @@ class OverviewPanel(QWidget):
         place_bar.addWidget(self.btn_section)
         v.addLayout(place_bar)
         v.addWidget(self.text, 1)
+        _fill_height(self.text, 140)
         self.retranslate()
 
     def retranslate(self):
@@ -282,6 +298,7 @@ class SectionPanel(QWidget):
         for w in (self.section_canvas, self.stress_canvas, right):
             w.setMinimumSize(120, 100)
         v.addWidget(split, 1)
+        _fill_height(split, 300)
         self.retranslate()
 
     def retranslate(self):

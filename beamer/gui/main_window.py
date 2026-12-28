@@ -15,7 +15,7 @@ from .. import project_io
 from ..i18n import tr
 from ..result_text import CRITICAL, resolve_place
 from ..settings import SETTINGS
-from .result_panels import OverviewPanel, SectionPanel
+from .result_panels import OverviewPanel, SectionPanel, scrollable
 from .widgets import InputPanel, ReportPanel
 from .flow_layout import FlowLayout
 from .plots import (BeamDiagramCanvas, SchemaCanvas, MarginCanvas,
@@ -252,7 +252,8 @@ class MainWindow(QMainWindow):
         self.section_panel = SectionPanel()
         self.section_panel.place_selected.connect(self._select_place)
         self.section_panel.picker.picked.connect(self._pick_x)
-        self.center_tabs.addTab(self.section_panel, tr("Průřez a napjatost"))
+        self._section_tab = scrollable(self.section_panel)
+        self.center_tabs.addTab(self._section_tab, tr("Průřez a napjatost"))
         splitter.addWidget(self.center_tabs)
 
         # ── PRAVÝ panel: karty Výsledky / Posouzení / Report ──
@@ -263,10 +264,10 @@ class MainWindow(QMainWindow):
         self.overview_panel.picker.picked.connect(self._pick_x)
         self.overview_panel.font_step.connect(self._results_font)
         self.overview_panel.go_to_section.connect(
-            lambda: self.center_tabs.setCurrentWidget(self.section_panel))
+            lambda: self.center_tabs.setCurrentWidget(self._section_tab))
         self._results_font_pt = 11
         self._apply_results_font()
-        self.right_tabs.addTab(self.overview_panel, tr("Výsledky"))
+        self.right_tabs.addTab(scrollable(self.overview_panel), tr("Výsledky"))
 
         margin_tab = QWidget()
         mv = QVBoxLayout(margin_tab)
