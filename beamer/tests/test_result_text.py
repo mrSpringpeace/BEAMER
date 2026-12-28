@@ -221,6 +221,20 @@ def test_text_uses_tabs_plain_minus_and_decimal_point():
     assert rt.to_text(rows) == "V\t-1234567.50\tN\n\nRF\t∞"
 
 
+def test_legend_numbers_never_round_small_values_to_zero(monkeypatch):
+    monkeypatch.setattr(SETTINGS, "decimal_comma", False)
+    assert rt.legend_num(0.0010214, 0.0010214) == "0.00102"
+    assert rt.legend_num(-0.0113, 0.0113) == "-0.0113"
+    assert rt.legend_num(-0.634, 0.634) == "-0.63"           # platí místa z Nastavení
+    assert rt.legend_num(1049.07, 1049.07) == "1049.07"
+    assert rt.legend_num(1e-12, 1000.0) == "0.00"            # numerický šum
+    assert rt.legend_num(0.0, 0.0) == "0.00"
+    monkeypatch.setattr(SETTINGS, "decimal_comma", True)
+    assert rt.legend_num(0.0010214, 0.0010214) == "0,00102"
+    monkeypatch.setattr(SETTINGS, "number_format", "scientific")
+    assert rt.legend_num(0.0010214, 0.0010214) == "1,02e-03"
+
+
 def test_numbers_have_no_negative_zero_and_respect_format(monkeypatch):
     assert rt.num(-1e-9) == "0.00"
     assert rt.num(-1234567.5) == "-1234567.50"

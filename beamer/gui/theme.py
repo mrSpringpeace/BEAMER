@@ -169,6 +169,9 @@ def build_qss(theme: str) -> str:
         background: {t['s0']}; alternate-background-color: {t['s0']};
         border: 1px solid {t['border']}; gridline-color: {t['border']};
         selection-background-color: {t['accent_bg']}; selection-color: {t['accent_fg']}; }}
+    QTableWidget#resultTable {{ outline: 0; }}
+    QTableWidget#resultTable::item {{ padding: 2px 5px; }}
+    QTableWidget#resultTable::item:selected {{ background: {t['accent_bg']}; color: {t['accent_fg']}; }}
     QHeaderView::section {{ background: {t['s1']}; color: {t['text2']}; padding: 4px 8px;
         border: none; border-bottom: 1px solid {t['border']}; }}
     QTableCornerButton::section {{ background: {t['s1']}; border: none; }}

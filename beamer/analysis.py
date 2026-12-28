@@ -1688,47 +1688,52 @@ def tr_(s):
     return tr(s)
 
 
-def extremum_x(result, attr):
-    """x [mm], kde |attr| (např. 'V', 'M', 'Mk') nabývá maxima. None pokud nelze."""
-    if result is None or not result.points:
-        return None
-    p = max(curve_points(result), key=lambda pt: abs(getattr(pt, attr)))
-    return p.x
-
-
-def critical_x(reserves):
-    """x [mm] nejkritičtějšího řezu (nejnižší RF). None pokud nejsou rezervy."""
-    if not reserves:
-        return None
-    return min(reserves, key=lambda r: r.RF).x
-
-
 def peaks_x(result, attr):
-    """Lokální špičky |attr| (V/M/Mk/…) podél nosníku, seřazené sestupně dle
-    velikosti. Vrací list x [mm]. Pro cyklování špiček v kartě Report –
-    např. u vetknutého nosníku: 1. špička = moment ve vetknutí, 2. = max na poli."""
+    """Místa x [mm] špiček |attr| (V/M/Mk/…) podél nosníku, sestupně podle velikosti.
+    Např. u vetknutého nosníku: 1. špička = moment ve vetknutí, 2. = max na poli.
+
+    Body téže hodnoty jsou jedno místo (první s největší hodnotou), takže konstantní průběh má
+    špičku jednu. Zlom sklonu ani zaokrouhlovací šum špičkou nejsou: hodnota musí
+    klesnout aspoň o tisícinu maxima, než zase vystoupá výš."""
     if result is None or not result.points:
         return []
     pts = curve_points(result)
-    xs = [p.x for p in pts]
-    av = [abs(getattr(p, attr)) for p in pts]
-    n = len(av)
-    if n == 0 or max(av) < 1e-9:
+    top = max(abs(getattr(p, attr)) for p in pts)
+    if top < 1e-9:
         return []
-    span = (xs[-1] - xs[0]) or 1.0
-    cand = []
-    for i in range(n):
-        left = av[i-1] if i > 0 else -1.0
-        right = av[i+1] if i < n-1 else -1.0
-        # lokální max; vnitřní body plata vynech (musí být ostře větší aspoň 1×)
-        if av[i] >= left and av[i] >= right and (av[i] > left or av[i] > right):
-            cand.append(i)
-    cand.sort(key=lambda i: -av[i])
+    steps = []                       # (x, |hodnota|) bez opakování
+    first = -1.0                     # hodnota, kterou současné místo začíná
+    for p in pts:
+        value = abs(getattr(p, attr))
+        if not steps or abs(first - value) > 1e-6 * top:
+            steps.append((p.x, value))
+            first = value
+        elif value > steps[-1][1] + 1e-9 * top:
+            steps[-1] = (p.x, value)
+
+    def drop(i):
+        """O kolik hodnota od bodu i klesne, než zase vystoupá výš (menší ze stran)."""
+        value, drops = steps[i][1], []
+        for side in (steps[:i][::-1], steps[i + 1:]):
+            low = value
+            for _, other in side:
+                if other > value:
+                    break
+                low = min(low, other)
+            if side:
+                drops.append(value - low)
+        return min(drops, default=value)
+
+    last = len(steps) - 1
+    summits = [i for i in range(last + 1) if (i == 0 or steps[i][1] > steps[i - 1][1])
+               and (i == last or steps[i][1] > steps[i + 1][1])]
+    found = [steps[i] for i in summits if drop(i) > 1e-3 * top]
+    span = (pts[-1].x - pts[0].x) or 1.0
     chosen = []
-    for i in cand:
-        if all(abs(xs[i] - xs[j]) > 0.01 * span for j in chosen):
-            chosen.append(i)
-    return [xs[i] for i in chosen]
+    for x, _ in sorted(found, key=lambda s: -s[1]):
+        if all(abs(x - other) > 0.01 * span for other in chosen):
+            chosen.append(x)
+    return chosen
 
 
 def critical_per_part(state, reserves):

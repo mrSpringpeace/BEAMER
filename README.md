@@ -10,7 +10,7 @@ reserve-factor assessment.
 
 Python · PySide6 · NumPy · Matplotlib · SciPy.
 
-Current release: **1.46** · **[⬇ Download BEAMER for Windows (.exe)](https://github.com/mrSpringpeace/BEAMER/releases/latest)**
+Current release: **1.47** · **[⬇ Download BEAMER for Windows (.exe)](https://github.com/mrSpringpeace/BEAMER/releases/latest)**
 
 [![tests](https://github.com/mrSpringpeace/BEAMER/actions/workflows/tests.yml/badge.svg)](https://github.com/mrSpringpeace/BEAMER/actions/workflows/tests.yml)
 [![Discord](https://img.shields.io/badge/Discord-join%20the%20chat-5865F2?logo=discord&logoColor=white)](https://discord.gg/qHYEwrkfWm)
@@ -21,7 +21,7 @@ Current release: **1.46** · **[⬇ Download BEAMER for Windows (.exe)](https://
 > 💬 Questions, feedback or ideas? Join the
 > [BEAMER Discord server](https://discord.gg/qHYEwrkfWm).
 
-![BEAMER v1.46 – beam with a distributed load, a point force and self-weight: load card, internal forces and the results overview](assets/screenshot.png)
+![BEAMER v1.47 – beam with a distributed load, a point force and self-weight: load card, internal forces and the results overview](assets/screenshot.png)
 
 > ### ⚠️ Disclaimer
 >

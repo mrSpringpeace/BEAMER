@@ -1,4 +1,4 @@
-"""Texty karet Výsledky a Průřez a výběr místa na nosníku (bez Qt).
+"""Texty karet Výsledky, Průřez, Místa a Kombinace a výběr místa na nosníku (bez Qt).
 
 Řádky jsou seznamy buněk; :func:`to_text` z nich udělá text oddělený tabulátory,
 který se dá vložit do Excelu. Hodnoty se tu nepočítají, berou se z `analysis`,
@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .analysis import (beam_column_check, buckling_check, curve_points,
-                       station_sides)
+                       peaks_x, reserves_along_beam, station_sides)
 from .i18n import tr
 from .settings import fmt, local
 
@@ -27,6 +27,18 @@ def num(value) -> str:
     if text.startswith("-") and not text.strip("-0."):
         text = text[1:]
     return local(text)
+
+
+def legend_num(value, scale) -> str:
+    """Číslo do legendy grafu. Malou hodnotu (pootočení v rad), kterou by místa
+    z Nastavení zaokrouhlila na 0.00, vypíše na tři platné číslice. `scale` je
+    největší hodnota křivky; co je proti ní zanedbatelné, je numerický šum."""
+    text = num(value)
+    digits = "".join(c for c in text if c.isdigit()).lstrip("0")
+    small = _ZERO_REL * abs(scale) < abs(value) < 1.0
+    if small and len(digits) < 2 and "e" not in text:
+        return local(f"{value:.3g}")
+    return text
 
 
 def pos(x) -> str:
@@ -278,6 +290,11 @@ def _place_rows(state, result, place):
             (tr("θ (zkroucení)"), "theta", 57.29577951308232, "°")):
         if attr in ("w", "phi") or abs(sides[0][attr]) > 1e-9:
             rows.append([label, *(num(d[attr] * factor) for d in sides), unit])
+    if _vlasov(state):
+        top = max(abs(p.warping_rate) for p in result.points)
+        if top > 1e-12:
+            rows.append([tr("θ' (deplanace)"),
+                         *(legend_num(d["warping_rate"], top) for d in sides), "1/mm"])
     rows.append([tr("úsek"), *(str(d["seg_index"] + 1) for d in sides)])
     if any(d.get("RF") is None for d in sides):
         rows += [_unavailable(d) for d in sides if d.get("RF") is None]
@@ -290,6 +307,19 @@ def _place_rows(state, result, place):
     return rows
 
 
+def _compression_checks(state, result) -> list:
+    """[(popisek, posouzení)] vzpěru a tlaku s ohybem; netlačený nosník žádné nemá."""
+    out = []
+    for label, check in ((tr("RF vzpěr"), buckling_check), (tr("RF tlak + ohyb"), beam_column_check)):
+        try:
+            res = check(state, result)
+        except Exception:
+            res = None
+        if res is not None:
+            out.append((label, res))
+    return out
+
+
 def _whole_beam_rows(state, result, reserves, parts):
     rows = [[tr("CELÝ NOSNÍK"), tr("hodnota"), "", "x [mm]"]]
     crit = governing(reserves)
@@ -299,13 +329,8 @@ def _whole_beam_rows(state, result, reserves, parts):
             top = max(reserves, key=lambda r: getattr(r, attr))
             rows.append([label, num(getattr(top, attr)), "MPa", pos(top.x)])
     # tlačený nosník: RF průřezu sám nestačí, vzpěr může být horší
-    for label, check in ((tr("RF vzpěr"), buckling_check), (tr("RF tlak + ohyb"), beam_column_check)):
-        try:
-            res = check(state, result)
-        except Exception:
-            res = None
-        if res is not None:
-            rows.append([label, num(res.rf_min), res.crit_label])
+    for label, res in _compression_checks(state, result):
+        rows.append([label, num(res.rf_min), res.crit_label])
     rated = {p["idx"] for p in parts if p["crit"]}
     from .sections_along import normalized_segments
     for i in range(len(normalized_segments(state))):
@@ -324,6 +349,144 @@ def overview_rows(state, result, reserves, parts, place) -> list:
             *_extreme_rows(state, result), [],
             *_place_rows(state, result, place), [],
             *_whole_beam_rows(state, result, reserves, parts)]
+
+
+# ── karty Místa a Kombinace ───────────────────────────────────────────────────
+@dataclass
+class TableRow:
+    """Řádek tabulky; `key` = co řádek vybírá, `rf` = číslo pro řazení a zvýraznění."""
+    key: tuple
+    cells: list
+    rf: float | None = None
+
+
+@dataclass
+class Table:
+    header: list
+    rows: list
+
+
+def _reasons(state, result, reserves, acting) -> dict:
+    """{x: [důvody]} důležitých míst nosníku. Místa do 0,05 mm od sebe splynou."""
+    from .sections_along import normalized_segments
+    places: dict = {}
+
+    def add(x, reason):
+        x = float(x)
+        near = next((p for p in places if abs(p - x) <= 0.05), x)
+        reasons = places.setdefault(near, [])
+        if reason not in reasons:
+            reasons.append(reason)
+
+    crit = governing(reserves)
+    if crit is not None:
+        add(crit.x, tr("nejnižší RF"))
+    for attr in acting:
+        label = _LABEL.get(attr, attr)
+        # u hlavních veličin i další špičky, u ostatních stačí největší
+        for i, x in enumerate(peaks_x(result, attr)[:3 if attr in ("M", "V", "Mk") else 1]):
+            add(x, f"{tr('největší')} {label}" if i == 0 else tr("%d. špička %s") % (i + 1, label))
+    for i, support in enumerate(state.supports):
+        add(support.x, f"{tr('podpora')} {i + 1}")
+    for i, point in enumerate(state.control_points):
+        add(point.x, (point.name or "").strip() or f"K{i + 1}")
+    for segment in normalized_segments(state)[1:]:
+        add(segment.x1, tr("rozhraní úseků"))
+    length = float(result.points[-1].x)
+    return {x: places[x] for x in sorted(places) if -0.05 <= x <= length + 0.05}
+
+
+def place_table(state, result, reserves) -> Table:
+    """Důležitá místa nosníku podle x. Kde se strany liší, má místo dva řádky."""
+    if result is None or not result.is_stable or not result.points:
+        return Table([], [])
+    scales = _scales(result.points)
+    points = curve_points(result)
+    acting = [(a, unit) for a, unit in _quantities(state) if a not in ("T_sv", "T_w")
+              and (a in ("M", "V") or not _is_zero([getattr(p, a) for p in points], scales[a]))]
+    header = ["x [mm]", tr("strana"), "RF", tr("proč"),
+              *(f"{_LABEL.get(a, a)} [{unit}]" for a, unit in acting)]
+    rows = []
+    peaked = [a for a, _ in acting if not _is_zero([getattr(p, a) for p in points], scales[a])]
+    for x, reasons in _reasons(state, result, reserves, peaked).items():
+        sides = station_sides(result, state, x)
+        shown_rf = [num(d["RF"]) if d.get("RF") is not None else "—" for d in sides]
+        if len(sides) == 2 and shown_rf[0] == shown_rf[1] and all(
+                abs(sides[0][a] - sides[1][a]) <= 1e-4 * scales[a] for a, _ in acting):
+            sides = [{**sides[0], "seg_side": None}]
+        worst = _worst_side(sides)
+        for i, d in enumerate(sides):
+            side = d["seg_side"]
+            # nejnižší RF patří jen straně, na které opravdu je
+            named = [r for r in reasons if r != tr("nejnižší RF") or shown_rf[i] == shown_rf[worst]]
+            rows.append(TableRow(
+                ("x", x, side),
+                [pos(x), tr(side) if side else "", shown_rf[i], ", ".join(named),
+                 *(num(d[a]) for a, _ in acting)], d.get("RF")))
+    return Table(header, rows)
+
+
+def sorted_by_reserve(rows) -> list:
+    """Místa od nejnižšího RF; strany téhož místa zůstanou u sebe."""
+    lowest: dict = {}
+    for row in rows:
+        rf = float("inf") if row.rf is None else row.rf
+        lowest[row.key[1]] = min(rf, lowest.get(row.key[1], rf))
+    return sorted(rows, key=lambda row: (lowest[row.key[1]], row.key[1]))
+
+
+@dataclass
+class CombinationSummary:
+    """Nejhorší místo a extrémy jedné kombinace (čísla, bez formátování)."""
+    id: str
+    name: str
+    problem: str = ""
+    crit: object = None
+    M_max: float = 0.0
+    M_min: float = 0.0
+    V_abs: float = 0.0
+    w_abs: float = 0.0
+    compression: float | None = None     # nižší z RF vzpěru a RF tlaku s ohybem
+
+
+def summarize_combination(state, combination) -> CombinationSummary:
+    """Spočte jednu kombinaci. Trvá jako celý výpočet, volat mimo hlavní vlákno."""
+    from .solver import solve_beam
+    out = CombinationSummary(combination.id, combination.name)
+    result = solve_beam(state, factors=combination.factors)
+    if not result.is_stable or not result.points:
+        out.problem = result.error_message or "Výsledek není k dispozici."
+        return out
+    points = curve_points(result)
+    moments = [p.M for p in points]
+    out.crit = governing(reserves_along_beam(result, state))
+    out.M_max, out.M_min = max(moments), min(moments)
+    out.V_abs = max(abs(p.V) for p in points)
+    out.w_abs = max(abs(p.w) for p in points)
+    out.compression = min((res.rf_min for _, res in _compression_checks(state, result)),
+                          default=None)
+    return out
+
+
+def combination_table(summaries) -> Table:
+    """Jeden řádek na kombinaci. Sloupec vzpěru jen když je některá tlačená."""
+    compressed = any(s.compression is not None for s in summaries)
+    header = [tr("Kombinace"), "RF min", "x [mm]", tr("rozhoduje"),
+              *([tr("RF vzpěr")] if compressed else []),
+              "M max [N·mm]", "M min [N·mm]", "|V| max [N]", "|w| max [mm]"]
+    rows = []
+    for s in summaries:
+        if s.problem:
+            rows.append(TableRow((s.id,), [s.name, *[""] * (len(header) - 2), "⚠ " + tr(s.problem)]))
+            continue
+        crit = s.crit
+        rated = (["—", "", tr("Posouzení není dostupné")] if crit is None else
+                 [num(crit.RF), pos(crit.x), _criterion(crit.critical)])
+        buckling = [] if not compressed else ["—" if s.compression is None else num(s.compression)]
+        rows.append(TableRow((s.id,), [s.name, *rated, *buckling, num(s.M_max), num(s.M_min),
+                                       num(s.V_abs), num(s.w_abs)],
+                             None if crit is None else crit.RF))
+    return Table(header, rows)
 
 
 # ── karta Průřez ──────────────────────────────────────────────────────────────

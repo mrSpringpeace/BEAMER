@@ -16,7 +16,7 @@ from PySide6.QtGui import QColor, QPainter, QPen
 
 from ..analysis import curve_points, stress_profile
 from ..i18n import tr
-from ..result_text import num, pos
+from ..result_text import legend_num, num, pos
 from ..settings import SETTINGS, local
 from .schema_labels import DRAW, SchemaLabels, load_codes
 
@@ -692,7 +692,9 @@ def _extremes(x, arr):
 
 def _extremes_text(x, arr) -> str:
     (xa, a), (xb, b) = _extremes(x, arr)
-    return f"▲ max {num(a)} (x = {pos(xa)})    ▼ min {num(b)} (x = {pos(xb)})"
+    top = max(abs(a), abs(b))
+    return (f"▲ max {legend_num(a, top)} (x = {pos(xa)})    "
+            f"▼ min {legend_num(b, top)} (x = {pos(xb)})")
 
 
 def _mark_extremes(ax, x, arr, color):
