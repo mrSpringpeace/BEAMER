@@ -1266,7 +1266,9 @@ class StressCanvas(MplCanvas):
         self.draw()
 
     def plot(self, section, N, V, M, Mk, Vy=0.0, Mz=0.0,
-             B=0.0, T_sv=None, T_w=0.0, warping=False, tau_exact=False):
+             B=0.0, T_sv=None, T_w=0.0, warping=False, tau_exact=False, samples=160):
+        """`samples` = hustota bodů po výšce; stejná jako v posouzení, jinak by
+        špička v popisku nesouhlasila s hodnotou v textu."""
         self.fig.clear()
         if section is None or not section.valid:
             ax = self.fig.add_subplot(111)
@@ -1276,7 +1278,7 @@ class StressCanvas(MplCanvas):
             return
 
         prof = stress_profile(
-            section, N, V, M, Mk, n=160, Vy=Vy, Mz=Mz,
+            section, N, V, M, Mk, n=samples, Vy=Vy, Mz=Mz,
             B=B, T_sv=T_sv, T_w=T_w, warping=warping, tau_exact=tau_exact,
         )
         z = np.array(prof.z)

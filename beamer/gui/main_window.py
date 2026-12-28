@@ -42,6 +42,11 @@ def _combinations_title():
     return "Combinations" if SETTINGS.language == "en" else "Kombinace"
 
 
+def _section_title():
+    """Samotné & v názvu karty bere Qt jako klávesovou zkratku a nezobrazí ho."""
+    return tr("Průřez a napjatost").replace("&", "&&")
+
+
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -263,7 +268,7 @@ class MainWindow(QMainWindow):
         self.section_panel.place_selected.connect(self._select_place)
         self.section_panel.picker.picked.connect(self._pick_x)
         self._section_tab = scrollable(self.section_panel)
-        self.center_tabs.addTab(self._section_tab, tr("Průřez a napjatost"))
+        self.center_tabs.addTab(self._section_tab, _section_title())
         splitter.addWidget(self.center_tabs)
 
         # ── PRAVÝ panel: karty Výsledky / Posouzení / Místa / Kombinace ──
@@ -643,7 +648,7 @@ class MainWindow(QMainWindow):
         self.center_tabs.setTabText(0, tr("VVÚ"))
         self.center_tabs.setTabText(1, tr("Napětí podél nosníku"))
         self.center_tabs.setTabText(2, tr("Vzpěr"))
-        self.center_tabs.setTabText(3, tr("Průřez a napjatost"))
+        self.center_tabs.setTabText(3, _section_title())
         self.overview_panel.retranslate()
         self.section_panel.retranslate()
         self.right_tabs.setTabText(0, tr("Výsledky"))

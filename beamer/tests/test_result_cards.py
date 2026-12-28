@@ -171,6 +171,26 @@ def test_clipboard_gets_plain_text_with_decimal_point(show):
     assert "\u2029" not in data.text()
 
 
+def test_stress_chart_legend_agrees_with_text(show):
+    w = show()
+    row = next(r.split("\t") for r in w.section_panel.text.toPlainText().split("\n")
+               if r.startswith("τ max"))
+    legend = w.section_panel.stress_canvas.fig.axes[1].get_title(loc="left")
+    assert legend.split("\n")[0] == f"max {row[1]}"
+
+
+def test_ampersand_in_english_tab_title_is_visible(show, monkeypatch):
+    w = show()
+    monkeypatch.setattr(SETTINGS, "language", "en")
+    w._retranslate()
+    try:
+        # samotné & by Qt vzal jako klávesovou zkratku a nezobrazil
+        assert w.center_tabs.tabText(3) == "Cross-section && stress"
+    finally:
+        monkeypatch.undo()
+        w._retranslate()
+
+
 # ── karta Místa ──
 def _cells(table, row):
     return [table.item(row, c).text() for c in range(table.columnCount())]
