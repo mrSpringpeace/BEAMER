@@ -2,6 +2,22 @@
 
 Version format: **X.XX**
 
+## Unreleased
+
+- **Results tab** opens with an overview: reactions, extremes of internal
+  forces, values at a chosen x (both sides of a force jump) and the governing
+  RF of the beam, including the buckling RF of compressed beams. The previous
+  text is one click away under "Full report" and is unchanged.
+- **Section tab** opens on the critical section of the whole beam (previously
+  the first segment) and shows the RF, section loads and stresses first. Any x
+  can be chosen; section properties are shown on request.
+- Both tabs are plain tab-separated text: select with the mouse or press "Copy
+  all" and paste into Excel. Numbers use the Windows decimal separator.
+- Changing an input clears all computed results at once, not just two tables.
+- Fixed: up to 0.5 mm to the right of a force jump, the Report tab and control
+  points showed a mix of the values on both sides.
+- Fixed: tab titles were mixed up after changing the language.
+
 ## 1.45
 
 - Projects are saved with the **.beam** extension by default. The content is

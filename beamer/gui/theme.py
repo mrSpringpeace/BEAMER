@@ -88,6 +88,15 @@ def build_qss(theme: str) -> str:
     QMainWindow, QDialog {{ background: {t['s0']}; }}
     QLabel {{ background: transparent; }}
     QLabel#hint {{ color: {t['muted']}; font-size: 11px; }}
+    QWidget#rfBand {{ background: {t['s1']}; border: 1px solid {t['border_strong']};
+        border-radius: 6px; }}
+    QWidget#rfBand[rf="ok"] {{ border: 2px solid {t['ok_fg']}; }}
+    QWidget#rfBand[rf="bad"] {{ border: 2px solid {t['danger_fg']}; }}
+    QPushButton#choice:checked {{ background: {t['accent_bg']}; color: {t['accent_fg']};
+        border: 1px solid {t['accent']}; }}
+    QLabel#rfValue {{ font-size: 20px; font-weight: bold; }}
+    QLabel#rfValue[rf="ok"], QLabel#rfText[rf="ok"] {{ color: {t['ok_fg']}; }}
+    QLabel#rfValue[rf="bad"], QLabel#rfText[rf="bad"] {{ color: {t['danger_fg']}; }}
     QLabel#groupTitle {{ color: {t['text']}; font-weight: bold; font-size: 13px;
         padding: 2px 0 3px 0; border-bottom: 1px solid {t['border']}; }}
     QToolTip {{ background: {t['s2']}; color: {t['text']}; border: 1px solid {t['border']}; }}

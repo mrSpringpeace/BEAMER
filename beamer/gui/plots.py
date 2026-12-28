@@ -1133,6 +1133,14 @@ class StressCanvas(MplCanvas):
     def __init__(self):
         super().__init__(figsize=(5, 4))
 
+    def clear_plot(self, text):
+        """Místo průběhů jen důvod, proč chybí (žádné nulové napětí)."""
+        self.fig.clear()
+        ax = self.fig.add_subplot(111)
+        ax.text(0.5, 0.5, text, ha="center", va="center", wrap=True)
+        ax.axis("off")
+        self.draw()
+
     def plot(self, section, N, V, M, Mk, Vy=0.0, Mz=0.0,
              B=0.0, T_sv=None, T_w=0.0, warping=False, tau_exact=False):
         self.fig.clear()

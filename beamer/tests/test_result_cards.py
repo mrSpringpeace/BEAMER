@@ -1,0 +1,177 @@
+"""Karty Výsledky a Průřez ve skutečném okně: výběr místa, zneplatnění, schránka."""
+from __future__ import annotations
+
+import copy
+import os
+
+import pytest
+
+from beamer.analysis import reserves_along_beam
+from beamer.model import ControlPoint
+from beamer.report import build_report
+from beamer.settings import SETTINGS, Settings
+from beamer.solver import solve_beam
+from beamer.tests.test_displayed_values import _two_segments
+
+
+@pytest.fixture(scope="module")
+def solved():
+    out = {}
+    for name, force in (("planar", {}), ("biaxial", {"Fy": 1500.0})):
+        state = _two_segments(**force)
+        state.control_points = [ControlPoint("k", 1200.0, "spoj")]
+        result = solve_beam(state)
+        out[name] = (state, result, reserves_along_beam(result, state))
+    return out
+
+
+@pytest.fixture(scope="module")
+def shared_window():
+    pytest.importorskip("PySide6")
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication
+    from beamer.gui import result_panels
+    from beamer.gui.main_window import MainWindow
+    patch = pytest.MonkeyPatch()
+    patch.setattr(result_panels, "system_decimal", lambda: ".")
+    patch.setattr(Settings, "save", lambda self: None)
+    for name, value in (("language", "cs"), ("number_format", "fixed"), ("decimals", 2),
+                        ("results_full", False), ("section_props", False)):
+        patch.setattr(SETTINGS, name, value)
+    patch.setattr(MainWindow, "compute", lambda self: None)
+    app = QApplication.instance() or QApplication([])
+    window = MainWindow()
+    yield window
+    window._modified = False
+    window.close()
+    window.deleteLater()
+    app.processEvents()
+    patch.undo()
+
+
+@pytest.fixture
+def show(shared_window, solved):
+    def _show(name="planar"):
+        state, result, reserves = solved[name]
+        w = shared_window
+        w.overview_panel.btn_overview.setChecked(True)
+        w._load_state(copy.deepcopy(state))
+        w._on_compute_done(result, reserves)
+        return w
+    return _show
+
+
+def _texts(w):
+    return w.overview_panel.text.toPlainText(), w.section_panel.text.toPlainText()
+
+
+def _choose(w, key):
+    cb = w.section_panel.place_cb
+    i = next(i for i in range(cb.count()) if tuple(cb.itemData(i)) == key)
+    cb.setCurrentIndex(i)
+    cb.activated.emit(i)
+
+
+@pytest.mark.parametrize("name", ["planar", "biaxial"])
+def test_section_card_opens_on_governing_section_of_whole_beam(show, name):
+    w = show(name)
+    worst = min(w.reserves, key=lambda r: r.RF)
+    assert w.section_panel.rf_value.text() == f"RF {worst.RF:.2f}"
+    assert "nejhorší místo nosníku" in w.section_panel.rf_text.text()
+
+
+@pytest.mark.parametrize("name", ["planar", "biaxial"])
+@pytest.mark.parametrize("index", [0, 1])
+def test_segment_choice_shows_same_reserve_as_plot(show, name, index):
+    w = show(name)
+    _choose(w, ("seg", index))
+    assert w.section_panel.rf_value.text() == f"RF {w._parts_crit[index]['crit'].RF:.2f}"
+
+
+def test_control_point_choice_uses_its_segment(show):
+    w = show()
+    _choose(w, ("cp", 1200.0, 0))
+    assert w.section_panel._place.d["seg_side"] == "vlevo"
+    _choose(w, ("cp", 1200.0, 1))
+    assert w.section_panel._place.d["seg_side"] == "vpravo"
+    assert w.section_panel._place.d["section"].A == pytest.approx(810.0)
+
+
+def test_both_cards_share_one_place(show):
+    w = show()
+    w.overview_panel.picker.x_spin.setValue(800.0)
+    assert w.section_panel.picker.x_spin.value() == 800.0
+    assert "x = 800 mm" in w.section_panel.rf_text.text()
+    assert w.section_panel.place_cb.currentText().startswith("Zadané místo")
+    w.section_panel.picker.sides["vpravo"].click()
+    assert w.section_panel._place.d["V"] == pytest.approx(-1800.0)
+    assert w.overview_panel.picker.sides["vpravo"].isChecked()
+    w.overview_panel.btn_section.click()
+    assert w.center_tabs.currentWidget() is w.section_panel
+
+
+def test_full_protocol_is_unchanged_report(show):
+    w = show()
+    w.overview_panel.btn_full.click()
+    expected = build_report(w.state, w.result, w.reserves)
+    assert w.overview_panel.text.toPlainText().endswith(expected[200:])
+
+
+def test_input_change_removes_old_values_everywhere(show):
+    w = show()
+    w.state.loads[-1].Fz = -9000.0
+    w._on_input_changed()
+    for toggle in (w._on_vvu_combined, w._on_vvu_deform):
+        toggle(True)
+        toggle(False)
+    w.overview_panel.btn_full.click()
+    w.overview_panel.btn_overview.click()
+    w._on_display_settings()
+    overview, section = _texts(w)
+    assert overview.strip() == section.strip() == "(stiskněte Spočítat)"
+    assert w.section_panel.rf_value.text() == "RF —"
+    assert not w.overview_panel.btn_copy.isEnabled()
+    assert not w.section_panel.picker.isEnabled()
+    for canvas in (w.beam_canvas, w.margin_canvas, w.stress_along_canvas,
+                   w.section_panel.stress_canvas):
+        assert not any(ax.lines for ax in canvas.fig.axes)
+    assert w.report_panel.table.rowCount() == 1
+
+
+def test_manual_place_survives_recalculation_and_new_project_resets_it(show, solved):
+    w = show()
+    w.overview_panel.picker.x_spin.setValue(500.0)
+    w._on_input_changed()
+    w._on_compute_done(*solved["planar"][1:])
+    assert w.section_panel._place.x == 500.0
+    assert show().section_panel._place.key == ("crit",)
+
+
+def test_unstable_beam_shows_reason_not_zero(show):
+    w = show()
+    w.state.supports.clear()
+    w._on_input_changed()
+    result = solve_beam(w.state)
+    w._on_compute_done(result, [])
+    overview, section = _texts(w)
+    assert "Nestabilní" in overview and "Nestabilní" in section
+    assert w.section_panel.rf_value.text() == "RF —"
+
+
+def test_clipboard_gets_plain_text_with_system_decimal(show, monkeypatch):
+    from beamer.gui import result_panels
+    monkeypatch.setattr(result_panels, "system_decimal", lambda: ",")
+    text = show().overview_panel.text
+    text.selectAll()
+    data = text.createMimeDataFromSelection()
+    assert data.hasText() and not data.hasHtml()
+    assert "V max\t4000,00\tN\t0" in data.text().split("\n")
+    assert "\u2029" not in data.text()
+
+
+def test_section_properties_are_optional(show):
+    w = show()
+    assert "Iy\t" not in _texts(w)[1]
+    w.section_panel.props_cb.setChecked(True)
+    assert "Iy\t" in _texts(w)[1]
+    w.section_panel.props_cb.setChecked(False)

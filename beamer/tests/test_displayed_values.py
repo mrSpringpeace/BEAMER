@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import re
-from types import SimpleNamespace
 
 import pytest
 
@@ -167,37 +166,3 @@ def test_reserves_in_gap_between_segments_belong_to_no_segment():
     _, reserves = _solve(state)
     for part in critical_per_part(state, reserves):
         assert part["x1"] - 1e-6 <= part["crit"].x <= part["x2"] + 1e-6
-
-
-def _render(state, selection):
-    """Spustí skutečné vykreslení karty Průřez a vrátí předané posouzení."""
-    pytest.importorskip("PySide6")
-    from beamer.gui.main_window import MainWindow
-
-    shown = {}
-    result, reserves = _solve(state)
-    window = SimpleNamespace(
-        state=state, result=result, reserves=reserves,
-        _parts_crit=critical_per_part(state, reserves),
-        part_sel=SimpleNamespace(currentData=lambda: selection),
-        section_canvas=SimpleNamespace(plot=lambda sec: shown.update(section=sec)),
-        stress_canvas=SimpleNamespace(
-            plot=lambda sec, N, V, M, Mk, **kw: shown.update(V=V, M=M, **kw)),
-        results_panel=SimpleNamespace(
-            set_section=lambda sec, title, assess: shown.update(assess=assess)),
-    )
-    MainWindow._render_selected_part(window)
-    return shown, window._parts_crit
-
-
-@pytest.mark.parametrize("force", [{}, {"Fy": 1500.0}], ids=["planar", "biaxial"])
-@pytest.mark.parametrize("index", [0, 1])
-def test_section_tab_shows_same_reserve_as_reserve_plot(index, force):
-    shown, parts = _render(_two_segments(**force), ("seg", index))
-    assert shown["assess"]["RF"] == pytest.approx(parts[index]["crit"].RF)
-
-
-def test_section_tab_control_point_uses_chosen_side():
-    shown, _ = _render(_two_segments(load_x=1200.0), ("cp", 1200.0, 1))
-    assert shown["V"] == pytest.approx(-3200.0)
-    assert shown["section"].A == pytest.approx(810.0)
