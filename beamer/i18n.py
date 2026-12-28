@@ -864,6 +864,8 @@ EN = {
     "Kombi 1": "Combo 1",
     "Spojité zatížení": "Distributed load",
     # karty Výsledky a Průřez
+    "Klik ukáže hodnoty v tomto místě na kartách Výsledky a Průřez.":
+        "Click to show the values at this point on the Results and Section tabs.",
     "Nestabilní soustava (mechanismus / nedostatečné podepření).":
         "Unstable system (mechanism / insufficient supports).",
     "Nestabilní axiální mód: chybí axiální vazba.":

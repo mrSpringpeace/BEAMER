@@ -10,6 +10,8 @@ from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
 from matplotlib.path import Path as MplPath
 from matplotlib.patches import PathPatch, Circle, Annulus
+from PySide6.QtCore import QPointF, Qt, Signal
+from PySide6.QtGui import QColor, QPainter, QPen
 
 from ..analysis import curve_points, stress_profile
 from ..i18n import tr
@@ -47,6 +49,57 @@ class MplCanvas(FigureCanvasQTAgg):
     def __init__(self, nrows=1, ncols=1, figsize=(5, 4)):
         self.fig = Figure(figsize=figsize, layout="constrained")
         super().__init__(self.fig)
+
+
+class BeamAxisCanvas(MplCanvas):
+    """Graf s osou x podél nosníku: klik posílá x, zvolené místo ukazuje čára.
+
+    Čára se kreslí až přes hotový obrázek, ne do figury. Proto není v exportech
+    a výběr místa nemusí graf překreslovat."""
+    clicked = Signal(float, float)       # x [mm], tolerance přichycení [mm]
+    SNAP_PX = 8
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.place_x = None              # None = není co vybírat (nespočteno)
+        self.mpl_connect("button_press_event", self._on_press)
+
+    def set_place(self, x):
+        self.place_x = x
+        if x is None:
+            self.unsetCursor()
+            self.setToolTip("")
+        else:
+            self.setCursor(Qt.CrossCursor)
+            self.setToolTip(tr("Klik ukáže hodnoty v tomto místě na kartách Výsledky a Průřez."))
+        self.update()
+
+    def _beam_axes(self):
+        return [ax for ax in self.fig.axes if ax.axison and len(ax.get_xticks())]
+
+    def _on_press(self, event):
+        if (self.place_x is None or event.button != 1 or event.xdata is None
+                or event.inaxes not in self._beam_axes()):
+            return
+        to_x = event.inaxes.transData.inverted().transform
+        reach = self.SNAP_PX * self.device_pixel_ratio
+        tolerance = to_x((event.x + reach, event.y))[0] - event.xdata
+        self.clicked.emit(float(event.xdata), float(tolerance))
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        if self.place_x is None:
+            return
+        ratio = self.device_pixel_ratio
+        painter = QPainter(self)
+        painter.setPen(QPen(QColor(_INK), 1.2, Qt.DashLine))
+        for ax in self._beam_axes():
+            box = ax.get_window_extent()
+            px = ax.transData.transform((self.place_x, 0.0))[0]
+            if box.x0 - 1 <= px <= box.x1 + 1:
+                painter.drawLine(QPointF(px / ratio, self.height() - box.y1 / ratio),
+                                 QPointF(px / ratio, self.height() - box.y0 / ratio))
+        painter.end()
 
 
 def _draw_schema(ax, state, result=None, show_loads=True, show_supports=True,
@@ -629,7 +682,7 @@ def draw_buckling_mode(ax, state, be):
     ax.grid(True, axis="x", alpha=0.3)
 
 
-class BucklingCanvas(MplCanvas):
+class BucklingCanvas(BeamAxisCanvas):
     """Plátno tvaru vybočení (vzpěr fáze 2). `be`=None → informační hláška."""
 
     def __init__(self):
@@ -650,7 +703,7 @@ class BucklingCanvas(MplCanvas):
         self.draw()
 
 
-class SchemaCanvas(MplCanvas):
+class SchemaCanvas(BeamAxisCanvas):
     """Samostatné plátno se schématem nosníku (vstup + reakce)."""
 
     def __init__(self):
@@ -681,7 +734,7 @@ class SchemaCanvas(MplCanvas):
         self.draw()
 
 
-class BeamDiagramCanvas(MplCanvas):
+class BeamDiagramCanvas(BeamAxisCanvas):
     """VVÚ (N, V, M, Mk) + deformace (w, φ). Režim `combined` = jeden graf
     s více osami; `show_deform` přidá/skryje průhyb a pootočení (i jejich osy)."""
 
@@ -850,7 +903,7 @@ class BeamDiagramCanvas(MplCanvas):
         ax.set_title(tr("Vnitřní účinky"), fontsize=9, loc="left")
 
 
-class StressAlongCanvas(MplCanvas):
+class StressAlongCanvas(BeamAxisCanvas):
     """Napětí podél nosníku (obálka): σ_red (redukované von Mises) nahoře a pod
     ním složky, které do něj vstupují – σ (normálové) a τ (smykové). Hodnoty
     jsou maximum přes průřez v každé stanici (u složeného průřezu max přes
@@ -1185,7 +1238,45 @@ class StressCanvas(MplCanvas):
         self.draw()
 
 
-class MarginCanvas(MplCanvas):
+class RFStripCanvas(BeamAxisCanvas):
+    """Nízký pruh s řídicím RF podél nosníku nad kresbou průřezu."""
+
+    def __init__(self):
+        super().__init__(figsize=(6, 1.1))
+        self.setFixedHeight(96)
+
+    def plot(self, reserves, parts):
+        self.fig.clear()
+        ax = self.fig.add_subplot(111)
+        # obě strany rozhraní; úsek bez posouzení přeruší čáru (NaN)
+        stations = sorted((r for g in reserves for r in (g, *g.other_sides)),
+                          key=lambda r: r.x if r.x_eval is None else r.x_eval)
+        lowest = min((r.RF for r in stations), default=math.inf)
+        if not math.isfinite(lowest):
+            ax.text(0.5, 0.5, tr("Bez dat"), ha="center", va="center", color="#888")
+            ax.axis("off")
+            self.draw()
+            return
+        # u podpor RF roste nade všechny meze → osa je oříznutá, křivka z ní vyjede
+        cap = max(1.5, 4.0 * lowest)
+        line = [(r.x, min(r.RF, 100.0 * cap)) for r in stations]
+        line += [((p["x1"] + p["x2"]) / 2.0, math.nan) for p in parts if not p["crit"]]
+        line.sort(key=lambda t: t[0])
+        length = max(p["x2"] for p in parts)
+        ax.plot(*zip(*line), color="#1565c0", lw=1.4)
+        ax.axhline(1.0, color="#c62828", lw=0.9, ls="--")
+        worst = min(stations, key=lambda r: r.RF)
+        ax.plot(worst.x, worst.RF, "o", color="#1565c0", ms=5)
+        ax.set_xlim(-X_PAD * length, (1 + X_PAD) * length)
+        ax.set_ylim(0, cap * 1.08)
+        ax.set_ylabel("RF", fontsize=8)
+        ax.set_xlabel("x [mm]", fontsize=7)
+        ax.tick_params(labelsize=7)
+        ax.grid(True, alpha=0.3)
+        self.draw()
+
+
+class MarginCanvas(BeamAxisCanvas):
     """Průběh materiálových i lokálně-stabilitních RF podél nosníku."""
 
     def __init__(self):

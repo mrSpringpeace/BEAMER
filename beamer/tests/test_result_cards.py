@@ -43,6 +43,7 @@ def shared_window():
     window = MainWindow()
     yield window
     window._modified = False
+    window._confirm_discard = lambda: True
     window.close()
     window.deleteLater()
     app.processEvents()
@@ -175,3 +176,123 @@ def test_section_properties_are_optional(show):
     w.section_panel.props_cb.setChecked(True)
     assert "Iy\t" in _texts(w)[1]
     w.section_panel.props_cb.setChecked(False)
+
+
+# ── klikání do grafů ──
+def _on_screen(canvas):
+    """Zobrazí okno i kartu s grafem, aby měl skutečnou velikost."""
+    from PySide6.QtWidgets import QApplication, QTabWidget
+    window = canvas.window()
+    window.showNormal()
+    window.setGeometry(0, 0, 1500, 950)
+    parent = canvas.parentWidget()
+    while parent is not None:
+        if isinstance(parent, QTabWidget):
+            page = next(i for i in range(parent.count())
+                        if parent.widget(i).isAncestorOf(canvas))
+            parent.setCurrentIndex(page)
+        parent = parent.parentWidget()
+    for _ in range(3):
+        QApplication.processEvents()
+    canvas.draw()
+
+
+def _click(canvas, x, axis=0):
+    """Skutečný klik myší v místě x [mm] v dané ose grafu."""
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+    _on_screen(canvas)
+    ax = canvas.fig.axes[axis]
+    px, _ = ax.transData.transform((x, 0.0))
+    _, py = ax.transAxes.transform((0.0, 0.5))
+    ratio = canvas.device_pixel_ratio
+    QTest.mouseClick(canvas, Qt.LeftButton, Qt.NoModifier,
+                     QPoint(round(px / ratio), round(canvas.height() - py / ratio)))
+
+
+def _place_canvases(w):
+    return [w.schema_canvas, w.beam_canvas, w.stress_along_canvas, w.margin_canvas,
+            w.section_panel.strip]
+
+
+@pytest.mark.parametrize("index", range(5))
+def test_click_in_any_chart_selects_place_on_both_cards(show, index):
+    w = show()
+    _on_screen(_place_canvases(w)[index])
+    tabs = w.center_tabs.currentIndex(), w.right_tabs.currentIndex()
+    _click(_place_canvases(w)[index], 803.0)
+    assert w.section_panel._place.x == 800.0
+    # na skoku horší strana: vlevo od síly je větší V, tedy nižší RF
+    sides = w.section_panel._place.sides
+    assert w.section_panel._place.d["RF"] == min(d["RF"] for d in sides)
+    assert w.overview_panel.picker.x_spin.value() == 800.0
+    assert all(c.place_x == 800.0 for c in _place_canvases(w))
+    # klik nepřepíná kartu
+    assert (w.center_tabs.currentIndex(), w.right_tabs.currentIndex()) == tabs
+
+
+def test_click_works_in_combined_chart(show):
+    w = show()
+    w._on_vvu_combined(True)
+    try:
+        _click(w.beam_canvas, 500.0, axis=-1)
+        assert w.section_panel._place.x == pytest.approx(500.0, abs=2.0)
+    finally:
+        w._on_vvu_combined(False)
+
+
+def test_axonometry_ignores_clicks_and_shows_no_line(show):
+    w = show()
+    w.schema_axo_cb.setChecked(True)
+    try:
+        assert w.schema_canvas.place_x is None
+        _click(w.schema_canvas, 800.0)
+        assert w.section_panel._place.key == ("crit",)
+    finally:
+        w.schema_axo_cb.setChecked(False)
+    assert w.schema_canvas.place_x == w.section_panel._place.x
+
+
+def test_outdated_result_cannot_be_clicked(show):
+    w = show()
+    w._on_input_changed()
+    assert all(c.place_x is None for c in _place_canvases(w))
+    _click(w.schema_canvas, 500.0)
+    assert w.section_panel._place is None and w._place_key == ("crit",)
+
+
+def test_place_line_never_reaches_exported_pictures(show):
+    import io
+    w = show()
+
+    def picture(canvas):
+        buf = io.BytesIO()
+        canvas.fig.savefig(buf, format="png", dpi=60)
+        return buf.getvalue()
+    before = [picture(c) for c in _place_canvases(w)[:4]]
+    w._pick_x(500.0, None)
+    assert [picture(c) for c in _place_canvases(w)[:4]] == before
+
+
+def test_place_line_is_painted_at_chosen_x(show):
+    w = show()
+    canvas = w.schema_canvas
+    _on_screen(canvas)
+    canvas.set_place(None)
+    clean = canvas.grab().toImage()
+    canvas.set_place(500.0)
+    marked = canvas.grab().toImage()
+    changed = {x for x in range(clean.width()) for y in range(clean.height())
+               if clean.pixel(x, y) != marked.pixel(x, y)}
+    px = canvas.fig.axes[0].transData.transform((500.0, 0.0))[0]
+    assert min(changed) <= round(px) + 1 and min(changed) >= round(px) - 2
+
+
+def test_strip_leaves_gap_for_segment_without_assessment(show):
+    import numpy as np
+    w = show()
+    parts = [dict(p) for p in w._parts_crit]
+    parts[0]["crit"] = None
+    w.section_panel.strip.plot([r for r in w.reserves if r.x > 1200.0], parts)
+    y = w.section_panel.strip.fig.axes[0].lines[0].get_ydata()
+    assert np.isnan(y[0])

@@ -13,6 +13,12 @@ Version format: **X.XX**
   can be chosen; section properties are shown on request.
 - Both tabs are plain tab-separated text: select with the mouse or press "Copy
   all" and paste into Excel. Numbers use the Windows decimal separator.
+- **Click the beam drawing or any chart along the beam** to see the values at
+  that point on both tabs. The click snaps to supports, loads, segment
+  boundaries and extremes; at a force jump the worse side is chosen. A dashed
+  line marks the point in all charts (not in exported pictures). The
+  axonometric view is not clickable.
+- The Section tab shows the RF along the beam above the section.
 - Changing an input clears all computed results at once, not just two tables.
 - Fixed: up to 0.5 mm to the right of a force jump, the Report tab and control
   points showed a mix of the values on both sides.

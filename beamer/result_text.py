@@ -81,6 +81,41 @@ def _snap(result, x):
     return near if abs(near - x) <= 0.05 + 1e-9 else x
 
 
+def snap_points(state, result, reserves) -> list:
+    """Místa, ke kterým se přichytí klik do grafu: podpory, klouby, zatížení,
+    kontrolní body, hranice úseků, extrémy a kritický řez."""
+    from .sections_along import normalized_segments
+    xs = [float(o.x) for o in (*state.supports, *state.hinges, *state.control_points)]
+    for load in state.loads:
+        ends = ("x1", "x2") if load.type in ("distributed", "thermal") else ("x",)
+        xs += [float(getattr(load, a)) for a in ends]
+    for seg in normalized_segments(state):
+        xs += [float(seg.x1), float(seg.x2)]
+    points = curve_points(result)
+    scales = _scales(points)
+    limits = [(a, max(1e-6, _ZERO_REL * scales[a])) for a, _ in _quantities(state)]
+    for attr, limit in [*limits, ("w", 1e-9), ("v", 1e-9)]:
+        values = [getattr(p, attr) for p in points]
+        for best in (max(values), min(values)):
+            if abs(best) > limit:
+                xs.append(points[values.index(best)].x)
+    crit = governing(reserves)
+    if crit is not None:
+        xs.append(crit.x)
+    length = float(result.points[-1].x)
+    return sorted({x for x in xs if 0.0 <= x <= length})
+
+
+def pick_x(x, tolerance, points, length) -> float:
+    """Místo pro klik v x: nejbližší význačný bod do `tolerance`, jinak x
+    zaokrouhlené podle toho, jak přesně se dá v daném měřítku trefit."""
+    x = max(0.0, min(length, x))
+    near = min(points, key=lambda p: abs(p - x), default=None)
+    if near is not None and abs(near - x) <= tolerance:
+        return near
+    return min(length, round(x, 0 if tolerance >= 1.0 else 1))
+
+
 def resolve_place(key, state, result, reserves, parts) -> Place | None:
     """Najde vybrané místo ve výsledku. Místo, které už neexistuje, nahradí
     kritickým řezem. None = není z čeho vybírat (nespočteno, nestabilní)."""

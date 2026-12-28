@@ -251,3 +251,25 @@ def test_force_on_interface_gives_each_side_its_own_shear():
     left, right = station_sides(result, state, 1200.0)
     assert right["V"] == pytest.approx(-3200.0) and left["V"] == pytest.approx(1800.0)
     assert right["section"].A == pytest.approx(810.0)
+
+
+# ── klik do grafu ──
+def test_click_snaps_to_characteristic_places(two):
+    state, result, reserves, _ = two
+    points = rt.snap_points(state, result, reserves)
+    for x in (0.0, 800.0, 1200.0, 2000.0):          # podpory, síla, rozhraní
+        assert rt.pick_x(x + 5.0, 8.0, points, 2000.0) == pytest.approx(x, abs=1e-9)
+    w_min = min(result.points, key=lambda p: p.w).x
+    assert rt.pick_x(w_min + 3.0, 8.0, points, 2000.0) == pytest.approx(w_min)
+
+
+def test_click_elsewhere_is_rounded_and_kept_on_beam(two):
+    points = rt.snap_points(*two[:3])
+    assert rt.pick_x(503.37, 4.0, points, 2000.0) == 503.0
+    assert rt.pick_x(503.37, 0.2, points, 2000.0) == pytest.approx(503.4)
+    assert rt.pick_x(-40.0, 4.0, points, 2000.0) == 0.0
+    assert rt.pick_x(2050.0, 4.0, points, 2000.0) == 2000.0
+
+
+def test_click_prefers_nearest_place():
+    assert rt.pick_x(104.0, 8.0, [100.0, 106.0], 200.0) == 106.0

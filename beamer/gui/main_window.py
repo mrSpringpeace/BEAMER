@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
 from ..defaults import create_default_state, create_empty_state
 from .. import project_io
 from ..i18n import tr
-from ..result_text import CRITICAL, resolve_place
+from ..result_text import CRITICAL, pick_x, resolve_place, snap_points
 from ..settings import SETTINGS
 from .result_panels import OverviewPanel, SectionPanel, scrollable
 from .widgets import InputPanel, ReportPanel
@@ -277,6 +277,11 @@ class MainWindow(QMainWindow):
 
         self.report_panel = ReportPanel()
         self.right_tabs.addTab(self.report_panel, tr("Report"))
+
+        self._place_canvases = (self.schema_canvas, self.beam_canvas, self.stress_along_canvas,
+                                self.margin_canvas, self.buckling_canvas, self.section_panel.strip)
+        for canvas in self._place_canvases:
+            canvas.clicked.connect(self._on_chart_click)
 
         splitter.addWidget(self.right_tabs)
         splitter.setSizes([320, 720, 460])
@@ -711,6 +716,7 @@ class MainWindow(QMainWindow):
         SETTINGS.schema_axo = self.schema_axo_cb.isChecked()
         SETTINGS.save()
         self._plot_schema(None if getattr(self, "_dirty", True) else self.result)
+        self._sync_place_line()
 
     def _on_center_tab_changed(self, idx):
         # přepnutí na kartu Vzpěr → dopočítej, pokud je zneplatněný a je výsledek
@@ -749,6 +755,8 @@ class MainWindow(QMainWindow):
         self._parts_crit = (critical_per_part(self.state, self.reserves)
                             if stable else [])
         self._show_place()
+        if stable:
+            self.section_panel.strip.plot(self.reserves, self._parts_crit)
         self.margin_canvas.plot(self.reserves)
         self.stress_along_canvas.plot(self.reserves)
         self.report_panel.set_context(self.result, self.state, self.reserves)
@@ -816,6 +824,18 @@ class MainWindow(QMainWindow):
         self._place_key = key
         self._show_place()
 
+    def _on_chart_click(self, x, tolerance):
+        points = snap_points(self.state, self.result, self.reserves)
+        self._pick_x(pick_x(x, tolerance, points, float(self.result.points[-1].x)), None)
+
+    def _sync_place_line(self):
+        """Čára zvoleného místa ve všech grafech; bez výsledku žádná."""
+        place = self.section_panel.current_place()
+        for canvas in self._place_canvases:
+            canvas.set_place(None if place is None else place.x)
+        if self.schema_axo_cb.isChecked():      # v prostorovém pohledu x není vodorovná osa
+            self.schema_canvas.set_place(None)
+
     def _pick_x(self, x, side):
         self._select_place(("x", x, side))
 
@@ -844,6 +864,9 @@ class MainWindow(QMainWindow):
         elif self.result is not None:
             self.section_panel.show_unavailable(
                 self._live_section(), "⚠ " + tr(self.result.error_message))
+        else:
+            self.section_panel.forget_place()
+        self._sync_place_line()
 
     def _invalidate_results(self):
         """Vstupy se změnily: spočtené hodnoty zmizí všude najednou, takže je

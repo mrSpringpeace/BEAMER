@@ -13,7 +13,7 @@ from ..result_text import (num, overview_rows, pos, property_rows, reserve_statu
                            section_rows, to_text)
 from ..settings import SETTINGS
 from .flow_layout import FlowLayout
-from .plots import SectionCanvas, StressCanvas
+from .plots import RFStripCanvas, SectionCanvas, StressCanvas
 from .spin import NoWheelComboBox, NoWheelDoubleSpinBox
 
 
@@ -258,6 +258,9 @@ class SectionPanel(QWidget):
         bar.addWidget(self.combo_lbl)
         v.addLayout(bar)
 
+        self.strip = RFStripCanvas()
+        v.addWidget(self.strip)
+
         band = QWidget()
         band.setObjectName("rfBand")
         band.setAttribute(Qt.WA_StyledBackground, True)
@@ -317,6 +320,12 @@ class SectionPanel(QWidget):
         self._render_text()
 
     # ── obsah ──
+    def current_place(self):
+        return self._place
+
+    def forget_place(self):
+        self._place = None
+
     def show_preview(self, section):
         """Nespočteno: jen tvar a charakteristiky průřezu ze zadání, žádná čísla."""
         self._place, self._preview = None, section
@@ -324,6 +333,7 @@ class SectionPanel(QWidget):
         self.place_cb.setEnabled(False)
         self.picker.show_place(None, 0.0)
         self._set_band("none", "RF —", tr("(stiskněte Spočítat)"))
+        self.strip.plot([], [])
         self.section_canvas.plot(section)
         self.stress_canvas.clear_plot(tr("(stiskněte Spočítat)"))
         self._render_text()
