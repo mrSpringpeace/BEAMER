@@ -85,14 +85,11 @@ class MainWindow(QMainWindow):
         # zalamovací řádek: při velkém měřítku Windows se nevejde na šířku
         bar = FlowLayout(h_spacing=8, v_spacing=4)
         self.compute_btn = QPushButton(tr("▶  Spočítat  (F5)"))
-        self.compute_btn.setStyleSheet(
-            "QPushButton{background:#1565c0;color:white;font-weight:bold;"
-            "padding:6px 16px;border-radius:4px;}"
-            "QPushButton:disabled{background:#9bb6d6;}")
+        self.compute_btn.setObjectName("primary")
         self.compute_btn.clicked.connect(self.compute)
         bar.addWidget(self.compute_btn)
         self.dirty_lbl = QLabel("")
-        self.dirty_lbl.setStyleSheet("color:#c62828; font-weight:bold;")
+        self.dirty_lbl.setObjectName("dirty")
         bar.addWidget(self.dirty_lbl)
         self.vvu_combined_cb = QCheckBox(tr("VVÚ v jednom grafu"))
         self.vvu_combined_cb.setChecked(SETTINGS.vvu_combined)
@@ -448,6 +445,7 @@ class MainWindow(QMainWindow):
 
     def _on_display_settings(self):
         # formát čísel / sloučené VVÚ → překreslit bez přepočtu
+        self.input_panel.recolor_icons()
         self.beam_canvas.combined = SETTINGS.vvu_combined
         self.beam_canvas.show_deform = SETTINGS.vvu_show_deform
         for cb, val in ((self.vvu_combined_cb, SETTINGS.vvu_combined),

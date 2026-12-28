@@ -43,9 +43,10 @@ class SettingsDialog(QDialog):
         f.addRow(tr("Jazyk / Language"), self.lang_cb)
 
         self.theme_cb = NoWheelComboBox()
-        self.theme_cb.addItem(tr("Podle systému"), "system")
+        self.theme_cb.addItem(tr("Šedý"), "grey")
         self.theme_cb.addItem(tr("Světlý"), "light")
         self.theme_cb.addItem(tr("Tmavý"), "dark")
+        self.theme_cb.addItem(tr("Podle systému"), "system")
         self.theme_cb.setCurrentIndex(max(0, self.theme_cb.findData(SETTINGS.theme)))
         self.theme_cb.currentIndexChanged.connect(self._on_theme)
         f.addRow(tr("Vzhled"), self.theme_cb)

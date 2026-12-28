@@ -29,6 +29,9 @@ Version format: **X.XX**
   the load list on the left shows too.
 - **Maxima and minima moved from the curves to a legend** above or below each
   chart; the curves only carry small markers.
+- **New look** in three themes: grey (new default), light and dark. A light or
+  dark theme chosen earlier is kept; "System" is still in Settings but has to
+  be chosen again once. Unticked checkboxes are clearly visible.
 - Changing an input clears all computed results at once, not just two tables.
 - Fixed: up to 0.5 mm to the right of a force jump, the Report tab and control
   points showed a mix of the values on both sides.

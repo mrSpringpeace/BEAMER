@@ -751,6 +751,7 @@ EN = {
     "Načteno": "Loaded",
     "Nelze načíst .rez:\n": "Cannot read .rez:\n",
     "Podle systému": "System",
+    "Šedý": "Grey",
     "Světlý": "Light",
     "Tmavý": "Dark",
     "Vzhled": "Theme",

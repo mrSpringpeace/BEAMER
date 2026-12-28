@@ -189,11 +189,11 @@ class CardRail(QFrame):
     def _insert(self, w):
         self._v.insertWidget(self._v.count() - 1, w, 0, _Qt.AlignHCenter)
 
-    def add_card(self, icon, tooltip):
+    def add_card(self, key, tooltip):
         b = QToolButton()
         b.setObjectName("railBtn")
         b.setCheckable(True)
-        b.setIcon(icon)
+        b.setProperty("card", key)
         b.setIconSize(QSize(self.ICON, self.ICON))
         b.setFixedSize(self.BTN, self.BTN)
         b.setToolTip(tooltip)
@@ -202,6 +202,12 @@ class CardRail(QFrame):
         self._group.addButton(b, len(self._btns))
         self._btns.append(b)
         self._insert(b)
+
+    def recolor(self, ink, accent):
+        """Vykreslí ikony v barvách motivu."""
+        from .icons import card_icon
+        for b in self._btns:
+            b.setIcon(card_icon(b.property("card"), ink, self.ICON, accent))
 
     def add_separator(self):
         line = QFrame()
@@ -381,8 +387,6 @@ class InputPanel(QWidget):
         self._build()
 
     def _build(self):
-        from .icons import card_icon
-        from .theme import tokens
         host = QWidget()
         root = QHBoxLayout(host)
         root.setContentsMargins(0, 0, 0, 0)
@@ -403,8 +407,6 @@ class InputPanel(QWidget):
         root.addWidget(rail_scroll)
         root.addWidget(self.stack, 1)
 
-        ink = tokens(SETTINGS.theme)["text2"]
-        accent = tokens(SETTINGS.theme)["accent_fg"]
         for key, label, builders in self._cards():
             if key in self._RAIL_SEPARATOR_BEFORE:
                 self.rail.add_separator()
@@ -419,12 +421,18 @@ class InputPanel(QWidget):
                 b()
             self.layout.addStretch(1)
             self.stack.addWidget(page)
-            self.rail.add_card(card_icon(key, ink, CardRail.ICON, accent), label)
+            self.rail.add_card(key, label)
 
+        self.recolor_icons()
         self.rail.currentRowChanged.connect(self.stack.setCurrentIndex)
         self.rail.setCurrentRow(0)
         self._outer.addWidget(host)
         self._host = host
+
+    def recolor_icons(self):
+        from .theme import tokens
+        colors = tokens(SETTINGS.theme)
+        self.rail.recolor(colors["text2"], colors["accent_fg"])
 
     # Karty lišty jsou seskupené: nosník | materiál–průřez–PID | úseky–podpory–
     # zatížení | vyhodnocení.
@@ -1448,7 +1456,6 @@ class InputPanel(QWidget):
         tuhost (pružina) nebo svislá vazba (tuhé) a 3D vazby."""
         fr = QFrame()
         fr.setObjectName("supportRow")
-        fr.setStyleSheet("#supportRow{border:1px solid palette(mid);border-radius:4px;}")
         outer = QVBoxLayout(fr)
         outer.setContentsMargins(6, 4, 6, 4)
         outer.setSpacing(3)

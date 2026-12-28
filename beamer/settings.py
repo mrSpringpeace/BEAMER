@@ -27,7 +27,8 @@ class Settings:
     schema_axo: bool = False            # axonometrické (prostorové) schéma místo bočního pohledu
     shared_library_dir: str = ""    # složka sdílené knihovny (materiály/profily); "" = vypnuto
     last_dir: str = ""              # naposledy použitý adresář v dialozích otevřít/uložit
-    theme: str = "system"           # vzhled: "system" | "light" | "dark"
+    theme: str = "grey"             # vzhled: "grey" | "light" | "dark" | "system"
+    theme_rev: int = 1              # 1 = výchozí je šedý; dřív to bylo "system"
     ui_scale: float = 1.0           # měřítko rozhraní NAD měřítkem Windows (QT_SCALE_FACTOR, po restartu)
     results_full: bool = False      # karta Výsledky: celý protokol místo přehledu
     section_props: bool = False     # karta Průřez: i charakteristiky průřezu
@@ -61,9 +62,12 @@ def _load() -> Settings:
         for k in ("language", "number_format", "decimals", "vvu_combined",
                   "vvu_show_deform", "schema_show_loads", "schema_show_supports",
                   "schema_all_loads", "schema_axo", "shared_library_dir", "last_dir",
-                  "theme", "ui_scale", "results_full", "section_props", "recent_files", "panel_expanded"):
+                  "theme", "theme_rev", "ui_scale", "results_full", "section_props", "recent_files", "panel_expanded"):
             if k in d:
                 setattr(s, k, d[k])
+        # do v1.45 se ukládalo výchozí "system", i když si ho nikdo nevybral
+        if "theme_rev" not in d and s.theme == "system":
+            s.theme = "grey"
         return s
     except Exception:
         return Settings()
