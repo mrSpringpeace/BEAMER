@@ -21,7 +21,7 @@ Current release: **1.46** · **[⬇ Download BEAMER for Windows (.exe)](https://
 > 💬 Questions, feedback or ideas? Join the
 > [BEAMER Discord server](https://discord.gg/qHYEwrkfWm).
 
-![BEAMER v1.44 – demo beam with self-weight: load card, internal forces and the results report](assets/screenshot.png)
+![BEAMER v1.46 – beam with a distributed load, a point force and self-weight: load card, internal forces and the results overview](assets/screenshot.png)
 
 > ### ⚠️ Disclaimer
 >
