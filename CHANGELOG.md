@@ -2,7 +2,7 @@
 
 Version format: **X.XX**
 
-## Unreleased
+## 1.45
 
 - Projects are saved with the **.beam** extension by default. The content is
   still human-readable JSON; "Save as" also offers `.json`, and existing
@@ -24,6 +24,8 @@ Version format: **X.XX**
     envelope, reports) include the value just to the right of a point load or
     support. Previously the maximum could be missed by a small amount.
   - Control points on a segment boundary show the forces on both sides.
+- `BEAMER.bat` uses the project's virtual environment and says what to install
+  when the libraries are missing.
 
 ## 1.44
 
