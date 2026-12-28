@@ -2,6 +2,11 @@
 
 Version format: **X.XX**
 
+## Unreleased
+
+- Chart legends show small values, such as rotation in radians, with three
+  significant digits instead of 0.00.
+
 ## 1.46
 
 - **Results tab** opens with an overview: reactions, extremes of internal

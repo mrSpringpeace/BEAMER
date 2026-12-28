@@ -29,6 +29,18 @@ def num(value) -> str:
     return local(text)
 
 
+def legend_num(value, scale) -> str:
+    """Číslo do legendy grafu. Malou hodnotu (pootočení v rad), kterou by místa
+    z Nastavení zaokrouhlila na 0.00, vypíše na tři platné číslice. `scale` je
+    největší hodnota křivky; co je proti ní zanedbatelné, je numerický šum."""
+    text = num(value)
+    digits = "".join(c for c in text if c.isdigit()).lstrip("0")
+    small = _ZERO_REL * abs(scale) < abs(value) < 1.0
+    if small and len(digits) < 2 and "e" not in text:
+        return local(f"{value:.3g}")
+    return text
+
+
 def pos(x) -> str:
     """Souřadnice x na 0,1 mm, celá čísla bez desetin."""
     return local(f"{x:.1f}".removesuffix(".0"))
