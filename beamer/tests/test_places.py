@@ -49,6 +49,12 @@ def test_peaks_keep_support_and_field_moment():
     assert 1500.0 in peaks
 
 
+def test_peak_of_smooth_curve_is_at_its_summit():
+    """Vrchol paraboly je v x = 1000, ne o bod vedle; stejné místo píše i graf."""
+    result = solve_beam(create_default_state())
+    assert peaks_x(result, "M") == pytest.approx([1000.0])
+
+
 def test_equal_peaks_are_both_kept():
     state = create_default_state()
     state.loads = [Load(f"f{x}", "point_force", "F", "lc_1", x=x, Fz=f)

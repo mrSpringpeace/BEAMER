@@ -1692,7 +1692,7 @@ def peaks_x(result, attr):
     """Místa x [mm] špiček |attr| (V/M/Mk/…) podél nosníku, sestupně podle velikosti.
     Např. u vetknutého nosníku: 1. špička = moment ve vetknutí, 2. = max na poli.
 
-    Body téže hodnoty jsou jedno místo (jeho začátek), takže konstantní průběh má
+    Body téže hodnoty jsou jedno místo (první s největší hodnotou), takže konstantní průběh má
     špičku jednu. Zlom sklonu ani zaokrouhlovací šum špičkou nejsou: hodnota musí
     klesnout aspoň o tisícinu maxima, než zase vystoupá výš."""
     if result is None or not result.points:
@@ -1702,10 +1702,14 @@ def peaks_x(result, attr):
     if top < 1e-9:
         return []
     steps = []                       # (x, |hodnota|) bez opakování
+    first = -1.0                     # hodnota, kterou současné místo začíná
     for p in pts:
         value = abs(getattr(p, attr))
-        if not steps or abs(steps[-1][1] - value) > 1e-6 * top:
+        if not steps or abs(first - value) > 1e-6 * top:
             steps.append((p.x, value))
+            first = value
+        elif value > steps[-1][1] + 1e-9 * top:
+            steps[-1] = (p.x, value)
 
     def drop(i):
         """O kolik hodnota od bodu i klesne, než zase vystoupá výš (menší ze stran)."""
