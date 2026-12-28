@@ -216,12 +216,9 @@ def test_status_says_when_section_fails():
 
 
 # ── text pro Excel ──
-def test_text_uses_tabs_plain_minus_and_chosen_decimal():
+def test_text_uses_tabs_plain_minus_and_decimal_point():
     rows = [["V", "-1234567.50", "N"], [], ["RF", "∞"]]
     assert rt.to_text(rows) == "V\t-1234567.50\tN\n\nRF\t∞"
-    assert rt.to_text(rows, ",") == "V\t-1234567,50\tN\n\nRF\t∞"
-    note = [["Pozn. 1.5 v textu."]]
-    assert rt.to_text(note, ",") == "Pozn. 1.5 v textu."
 
 
 def test_numbers_have_no_negative_zero_and_respect_format(monkeypatch):
@@ -229,7 +226,6 @@ def test_numbers_have_no_negative_zero_and_respect_format(monkeypatch):
     assert rt.num(-1234567.5) == "-1234567.50"
     monkeypatch.setattr(SETTINGS, "number_format", "scientific")
     assert rt.num(-1234.0) == "-1.23e+03"
-    assert rt.to_text([[rt.num(-1234.0)]], ",") == "-1,23e+03"
 
 
 def test_influence_is_computed_once_per_section_and_sampling(two, monkeypatch):

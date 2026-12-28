@@ -6,7 +6,6 @@ stejně jako v grafech a protokolu.
 """
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
 
 from .analysis import (beam_column_check, buckling_check, curve_points,
@@ -15,7 +14,6 @@ from .i18n import tr
 from .settings import fmt
 
 CRITICAL = ("crit",)
-_NUMBER = re.compile(r"-?\d+(\.\d+)?(e[+-]\d+)?")
 _ZERO_REL = 1e-6          # menší podíl z největší veličiny skupiny = numerický šum
 _FORCES = ("N", "V", "V_y")
 _MOMENTS = ("M", "M_z", "Mk")
@@ -36,11 +34,9 @@ def pos(x) -> str:
     return f"{x:.1f}".removesuffix(".0")
 
 
-def to_text(rows, decimal=".") -> str:
-    """Řádky → text s tabulátory. Oddělovač desetin se mění jen v číselných buňkách."""
-    def cell(c):
-        return c.replace(".", decimal) if _NUMBER.fullmatch(c) else c
-    return "\n".join("\t".join(cell(c) for c in row) for row in rows)
+def to_text(rows) -> str:
+    """Řádky → text s tabulátory. Desetiny vždy s tečkou."""
+    return "\n".join("\t".join(row) for row in rows)
 
 
 # ── výběr místa ───────────────────────────────────────────────────────────────

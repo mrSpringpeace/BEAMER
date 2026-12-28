@@ -30,10 +30,8 @@ def shared_window():
     pytest.importorskip("PySide6")
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     from PySide6.QtWidgets import QApplication
-    from beamer.gui import result_panels
     from beamer.gui.main_window import MainWindow
     patch = pytest.MonkeyPatch()
-    patch.setattr(result_panels, "system_decimal", lambda: ".")
     patch.setattr(Settings, "save", lambda self: None)
     for name, value in (("language", "cs"), ("number_format", "fixed"), ("decimals", 2),
                         ("results_full", False), ("section_props", False)):
@@ -159,17 +157,14 @@ def test_unstable_beam_shows_reason_not_zero(show):
     assert w.section_panel.rf_value.text() == "RF —"
 
 
-def test_clipboard_gets_plain_text_with_system_decimal(show, monkeypatch):
+def test_clipboard_gets_plain_text_with_decimal_point(show):
     from PySide6.QtWidgets import QApplication
 
-    from beamer.gui import result_panels
-    monkeypatch.setattr(result_panels, "system_decimal", lambda: ",")
     text = show().overview_panel.text
     text.selectAll()
     data = text.createMimeDataFromSelection()
     assert data.hasText() and not data.hasHtml()
-    assert "V max\t4000,00\tN\t0" in data.text().split("\n")
-    assert "V max\t4000.00\tN\t0" in text.toPlainText().split("\n")      # na kartě tečka
+    assert "V max\t4000.00\tN\t0" in data.text().split("\n")
     text.copy_all()
     assert QApplication.clipboard().text() == data.text()
     assert "\u2029" not in data.text()

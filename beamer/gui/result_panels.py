@@ -1,7 +1,7 @@
 """Karty Výsledky a Průřez: kopírovatelný text, výběr místa, zvýrazněný RF."""
 from __future__ import annotations
 
-from PySide6.QtCore import QLocale, QMimeData, Qt, Signal
+from PySide6.QtCore import QMimeData, Qt, Signal
 from PySide6.QtGui import QFontMetricsF, QTextBlockFormat, QTextCursor, QTextOption
 from PySide6.QtWidgets import (
     QApplication, QButtonGroup, QCheckBox, QFrame, QHBoxLayout, QLabel,
@@ -15,12 +15,6 @@ from ..settings import SETTINGS
 from .flow_layout import FlowLayout
 from .plots import RFStripCanvas, SectionCanvas, StressCanvas
 from .spin import NoWheelComboBox, NoWheelDoubleSpinBox
-
-
-def system_decimal() -> str:
-    """Desetinný oddělovač Windows. Karty ukazují tečku, do schránky ale musí jít
-    tento: český Excel by z vložené „1.5" udělal datum."""
-    return QLocale.system().decimalPoint() or "."
 
 
 class TableText(QTextEdit):
@@ -78,16 +72,11 @@ class TableText(QTextEdit):
 
     def createMimeDataFromSelection(self):
         data = QMimeData()
-        data.setText(self._for_clipboard(self.textCursor().selection().toPlainText()))
+        data.setText(self.textCursor().selection().toPlainText())
         return data
 
     def copy_all(self):
-        QApplication.clipboard().setText(self._for_clipboard(self.toPlainText()))
-
-    def _for_clipboard(self, text):
-        if self._rows is None:              # protokol je text, ne tabulka pro Excel
-            return text
-        return to_text([line.split("\t") for line in text.split("\n")], system_decimal())
+        QApplication.clipboard().setText(self.toPlainText())
 
 
 class PlacePicker(QWidget):

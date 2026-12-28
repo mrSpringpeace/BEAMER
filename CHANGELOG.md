@@ -19,9 +19,8 @@ Version format: **X.XX**
   line marks the point in all charts (not in exported pictures). The
   axonometric view is not clickable.
 - The Section tab shows the RF along the beam above the section.
-- **Numbers always use a decimal point**, in fields and on the result tabs. A
-  comma can still be typed. Copied values use the Windows separator so that
-  Excel reads them as numbers.
+- **Numbers always use a decimal point**: in fields, on the result tabs and in
+  copied text. A comma can still be typed.
 - **Units moved out of the input fields** to their labels. All cards of the left
   panel now fit its default width; supports have one field per line.
 - **Beam drawing:** one label per load and support, arranged in rows that do not
