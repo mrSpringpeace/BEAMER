@@ -752,6 +752,11 @@ EN = {
     "Nelze načíst .rez:\n": "Cannot read .rez:\n",
     "Podle systému": "System",
     "Šedý": "Grey",
+    "Tečka (1.5)": "Point (1.5)",
+    "Čárka (1,5)": "Comma (1,5)",
+    "Desetinný oddělovač": "Decimal separator",
+    "Platí v programu a v kopírovaném textu. Soubory (protokoly, CSV, obrázky) mají vždy tečku. Do polí jde napsat obojí.":
+        "Applies to the program and to copied text. Files (reports, CSV, pictures) always use a point. Either can be typed into fields.",
     "Světlý": "Light",
     "Tmavý": "Dark",
     "Vzhled": "Theme",

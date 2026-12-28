@@ -1,6 +1,8 @@
 """Hlavní okno aplikace BEAMER."""
 from __future__ import annotations
 
+from contextlib import contextmanager
+
 import os
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QAction, QKeySequence, QShortcut, QIcon, QPixmap
@@ -14,8 +16,9 @@ from ..defaults import create_default_state, create_empty_state
 from .. import project_io
 from ..i18n import tr
 from ..result_text import CRITICAL, pick_x, resolve_place, snap_points
-from ..settings import SETTINGS
+from ..settings import SETTINGS, local
 from .result_panels import OverviewPanel, SectionPanel, scrollable
+from .spin import NoWheelDoubleSpinBox
 from .widgets import InputPanel, ReportPanel
 from .flow_layout import FlowLayout
 from .plots import (BeamDiagramCanvas, SchemaCanvas, MarginCanvas,
@@ -55,6 +58,7 @@ class MainWindow(QMainWindow):
         self._dirty = True            # výsledky je třeba přepočítat
         self._input_revision = 0      # mění se při každé změně výpočetních vstupů
         self._modified = False        # dokument má neuložené změny (ochrana práce)
+        self._shown_comma = SETTINGS.decimal_comma    # oddělovač, se kterým jsou pole vypsaná
         self._lc_dialog = None        # Load Case Builder (nemodální, persistentní)
         self._sec_sig = None
 
@@ -454,6 +458,13 @@ class MainWindow(QMainWindow):
                 cb.blockSignals(True)
                 cb.setChecked(val)
                 cb.blockSignals(False)
+        if SETTINGS.decimal_comma != self._shown_comma:
+            self._shown_comma = SETTINGS.decimal_comma
+            self.input_panel.reload_from_state()
+            for field in self.findChildren(NoWheelDoubleSpinBox):
+                field.refresh_text()
+            if self._lc_dialog is not None:
+                self._lc_dialog.set_state(self.state)
         self._sec_sig = None
         self._live_update_section()
         self._refresh_views()
@@ -740,9 +751,9 @@ class MainWindow(QMainWindow):
             self.buck_lbl.setText(tr("Bez tlakové osové síly – vzpěr se neřeší."))
         else:
             self.buck_lbl.setText(
-                f"λ_cr = {be.lam_cr:.3g}  (RF_vzpěr)    "
-                f"P_cr = {be.P_cr:.0f} N    μ_eff = {be.mu_eff:.3g}    "
-                f"N_ref = {be.N_ref:.0f} N")
+                local(f"λ_cr = {be.lam_cr:.3g}  (RF_vzpěr)    "
+                      f"P_cr = {be.P_cr:.0f} N    μ_eff = {be.mu_eff:.3g}    "
+                      f"N_ref = {be.N_ref:.0f} N"))
         self.buckling_canvas.plot(self.state, be)
 
     def _refresh_views(self):
@@ -803,8 +814,12 @@ class MainWindow(QMainWindow):
             name = self._active_combo_name()
             if name:
                 header = tr("Zobrazená kombinace: ") + name + "\n" + ("─" * 40) + "\n"
+            st = self.state
+            names = [item.name for group in (
+                st.materials, st.sections, st.properties, st.loads, st.load_cases,
+                st.load_combinations, st.control_points) for item in group]
             self.overview_panel.set_protocol(
-                header + build_report(self.state, self.result, self.reserves))
+                local(header + build_report(st, self.result, self.reserves), names))
         except Exception:
             pass
 
@@ -1079,6 +1094,25 @@ class MainWindow(QMainWindow):
         except Exception as e:
             QMessageBox.critical(self, tr("Chyba"), tr("Nelze exportovat: ") + str(e))
 
+    @contextmanager
+    def _charts_with_point(self):
+        """Grafy do souborů mají desetinnou tečku i při čárce v programu."""
+        if not SETTINGS.decimal_comma:
+            yield
+            return
+
+        def plot():
+            self._plot_schema(self.result)
+            self.beam_canvas.plot(self.state, self.result)
+            self.margin_canvas.plot(self.reserves)
+        SETTINGS.decimal_comma = False
+        try:
+            plot()
+            yield
+        finally:
+            SETTINGS.decimal_comma = True
+            plot()
+
     def export_report_docx(self):
         if not self._results_are_current():
             return
@@ -1089,30 +1123,31 @@ class MainWindow(QMainWindow):
         self._remember(path)
         import io
         images = {}
-        for key, canvas in (("schema", self.schema_canvas),
-                            ("vvu", self.beam_canvas),
-                            ("margin", self.margin_canvas)):
+        with self._charts_with_point():
+            for key, canvas in (("schema", self.schema_canvas),
+                                ("vvu", self.beam_canvas),
+                                ("margin", self.margin_canvas)):
+                try:
+                    buf = io.BytesIO()
+                    canvas.fig.savefig(buf, format="png", dpi=130, bbox_inches="tight")
+                    images[key] = buf.getvalue()
+                except Exception:
+                    pass
+            # tvar vybočení (fáze 2) – vykreslí se jen když je co (tlak → vlastní tvar)
             try:
-                buf = io.BytesIO()
-                canvas.fig.savefig(buf, format="png", dpi=130, bbox_inches="tight")
-                images[key] = buf.getvalue()
+                from ..analysis import buckling_eigen_check
+                from ..gui.plots import draw_buckling_mode
+                from matplotlib.figure import Figure
+                be = buckling_eigen_check(self.state, self.result)
+                if be is not None:
+                    fig = Figure(figsize=(6, 2.2)); ax = fig.add_subplot(111)
+                    draw_buckling_mode(ax, self.state, be)
+                    fig.subplots_adjust(left=0.04, right=0.98, top=0.82, bottom=0.24)
+                    buf = io.BytesIO()
+                    fig.savefig(buf, format="png", dpi=130, bbox_inches="tight")
+                    images["buckling"] = buf.getvalue()
             except Exception:
                 pass
-        # tvar vybočení (fáze 2) – vykreslí se jen když je co (tlak → vlastní tvar)
-        try:
-            from ..analysis import buckling_eigen_check
-            from ..gui.plots import draw_buckling_mode
-            from matplotlib.figure import Figure
-            be = buckling_eigen_check(self.state, self.result)
-            if be is not None:
-                fig = Figure(figsize=(6, 2.2)); ax = fig.add_subplot(111)
-                draw_buckling_mode(ax, self.state, be)
-                fig.subplots_adjust(left=0.04, right=0.98, top=0.82, bottom=0.24)
-                buf = io.BytesIO()
-                fig.savefig(buf, format="png", dpi=130, bbox_inches="tight")
-                images["buckling"] = buf.getvalue()
-        except Exception:
-            pass
         try:
             from ..report_docx import build_docx
             build_docx(self.state, self.result, self.reserves, path, images=images,
@@ -1128,7 +1163,8 @@ class MainWindow(QMainWindow):
         if not path:
             return
         self._remember(path)
-        self.beam_canvas.fig.savefig(path, dpi=150)
+        with self._charts_with_point():
+            self.beam_canvas.fig.savefig(path, dpi=150)
         self.statusBar().showMessage(tr("Obrázek uložen: ") + path)
 
     def export_csv(self):

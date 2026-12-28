@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..i18n import tr
-from ..settings import fmt
+from ..settings import shown
 from .spin import NoWheelDoubleSpinBox, NoWheelComboBox
 from .plots import SectionCanvas
 
@@ -237,11 +237,11 @@ class CompositeEditorDialog(QDialog):
             self.canvas.plot(cs)
             from ..composite import composite_weighted
             weighted = composite_weighted(self.state, self.prop)
-            ecenter = (f"    yE = {fmt(weighted.y_NA)} mm    zE = {fmt(weighted.z_NA)} mm"
+            ecenter = (f"    yE = {shown(weighted.y_NA)} mm    zE = {shown(weighted.z_NA)} mm"
                        if weighted is not None else "")
             self.info.setText(
-                f"yT = {fmt(cs.cx_raw)} mm    zT = {fmt(cs.cz_raw)} mm{ecenter}\n"
-                f"A = {fmt(cs.A)} mm²    Iy = {fmt(cs.Iy)} mm⁴    Iz = {fmt(cs.Iz)} mm⁴")
+                f"yT = {shown(cs.cx_raw)} mm    zT = {shown(cs.cz_raw)} mm{ecenter}\n"
+                f"A = {shown(cs.A)} mm²    Iy = {shown(cs.Iy)} mm⁴    Iz = {shown(cs.Iz)} mm⁴")
         except Exception as e:
             self.canvas.plot(None)
             self.info.setText(tr("Chyba skladby: ") + str(e))

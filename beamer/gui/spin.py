@@ -9,6 +9,8 @@ from PySide6.QtCore import Qt
 from PySide6.QtCore import QLocale
 from PySide6.QtWidgets import QAbstractSpinBox, QComboBox, QDoubleSpinBox, QFormLayout, QSpinBox
 
+from ..settings import SETTINGS, local
+
 
 def with_unit(label: str, unit: str) -> str:
     """Popisek pole s jednotkou: „x:" + „mm" → „x [mm]:". Vlastní [..] popisku má přednost."""
@@ -27,7 +29,7 @@ class UnitForm(QFormLayout):
 
 
 class NoWheelDoubleSpinBox(QDoubleSpinBox):
-    """Číslo s desetinnou tečkou bez ohledu na Windows; napsat jde i čárka."""
+    """Číslo s tečkou nebo čárkou podle Nastavení, ne podle Windows; napsat jde obojí."""
     unit = ""           # jednotka hodnoty; v poli se neukazuje, patří k popisku
 
     def __init__(self, *a, **k):
@@ -45,7 +47,16 @@ class NoWheelDoubleSpinBox(QDoubleSpinBox):
         e.ignore()
 
     def validate(self, text, position):
-        return super().validate(text.replace(",", "."), position)
+        state, text, position = super().validate(text.replace(",", "."), position)
+        # Qt vrácený text zapíše do pole, proto v něm musí být zvolený oddělovač
+        return state, text.replace(".", ",") if SETTINGS.decimal_comma else text, position
+
+    def textFromValue(self, value):
+        return local(super().textFromValue(value))
+
+    def refresh_text(self):
+        """Vypíše hodnotu znovu po změně oddělovače v Nastavení."""
+        self.setDecimals(self.decimals())
 
     def valueFromText(self, text):
         return super().valueFromText(text.replace(",", "."))

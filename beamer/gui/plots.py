@@ -10,13 +10,14 @@ from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
 from matplotlib.path import Path as MplPath
 from matplotlib.patches import PathPatch, Circle, Annulus
+from matplotlib.ticker import ScalarFormatter
 from PySide6.QtCore import QPointF, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
 
 from ..analysis import curve_points, stress_profile
 from ..i18n import tr
 from ..result_text import num, pos
-from ..settings import SETTINGS
+from ..settings import SETTINGS, local
 from .schema_labels import DRAW, SchemaLabels, load_codes
 
 # ── společné zarovnání: schéma nosníku a oddělené VVÚ grafy mají stejně širokou
@@ -51,6 +52,20 @@ class MplCanvas(FigureCanvasQTAgg):
     def __init__(self, nrows=1, ncols=1, figsize=(5, 4)):
         self.fig = Figure(figsize=figsize, layout="constrained")
         super().__init__(self.fig)
+
+    def draw(self):
+        for ax in self.fig.axes:
+            localize_axis_numbers(ax)
+        super().draw()
+
+
+def localize_axis_numbers(ax):
+    """Čísla na osách s tečkou nebo čárkou podle Nastavení."""
+    for axis in (ax.xaxis, ax.yaxis):
+        formatter = axis.get_major_formatter()
+        if isinstance(formatter, ScalarFormatter):
+            # jediné místo, kterým u ScalarFormatter prochází popisek i násobitel osy
+            formatter.fix_minus = lambda s: local(ScalarFormatter.fix_minus(s))
 
 
 class BeamAxisCanvas(MplCanvas):
@@ -106,7 +121,7 @@ class BeamAxisCanvas(MplCanvas):
 
 def _short(value) -> str:
     """Číslo do popisku schématu: od stovky celé, menší na tři platné číslice."""
-    return f"{value:.0f}" if abs(value) >= 100 else f"{value:.3g}"
+    return local(f"{value:.0f}" if abs(value) >= 100 else f"{value:.3g}")
 
 
 def _draw_schema(ax, state, result=None, show_loads=True, show_supports=True,
@@ -194,9 +209,9 @@ def _draw_schema(ax, state, result=None, show_loads=True, show_supports=True,
             ax.plot(s.x, -6, "_", color="#2e7d32", ms=14)
         parts = reaction_text(s.x)
         if abs(getattr(s, "settlement", 0.0)) > 1e-9:   # předepsaný posun
-            parts.append(f"Δ={s.settlement:.2g} mm")
+            parts.append(local(f"Δ={s.settlement:.2g} mm"))
         if abs(getattr(s, "gap", 0.0)) > 1e-9:          # vůle (kontakt)
-            parts.append(f"{tr('vůle')} ±{s.gap:.2g} mm")
+            parts.append(local(f"{tr('vůle')} ±{s.gap:.2g} mm"))
         number = chr(0x2460 + i) if i < 20 else f"({i + 1})"
         labels.add("below", s.x, -4, "  ".join([number, ", ".join(parts)]).rstrip(),
                    C_REAC if solved else "#1565c0", number, bold=True)
@@ -323,7 +338,7 @@ def _draw_schema(ax, state, result=None, show_loads=True, show_supports=True,
             try:
                 from ..selfweight import summary
                 M, _W = summary(state, ld)
-                txt += f" {M * m:.3g} kg" if abs(m - 1.0) < 1e-12 else                     f" {M:.3g} kg ×{m:g}"
+                txt += local(f" {M * m:.3g} kg" if abs(m - 1.0) < 1e-12 else f" {M:.3g} kg ×{m:g}")
             except Exception:
                 pass
             labels.add("above", (x1 + x2) / 2, H, txt, C_DIST, "G")
@@ -533,7 +548,7 @@ def _draw_schema_axo(ax, state, result=None, show_loads=True, show_supports=True
                 if abs(zi) > 0.6:
                     arrow(ax, (xi, 0, zi), (xi, 0, 0), C_DIST, lw=0.8)
             u, v = P(x1, 0, z1)
-            ax.text(u, v + 2, f"{code}: {ld.q1:.1f}/{ld.q2:.1f} N/mm", ha="center",
+            ax.text(u, v + 2, local(f"{code}: {ld.q1:.1f}/{ld.q2:.1f} N/mm"), ha="center",
                     va="bottom", fontsize=6.5, color=C_DIST)
         elif ld.type == "self_weight":
             # vlastní tíha – přerušovaná linie pevné výšky se šipkami dolů
@@ -559,7 +574,7 @@ def _draw_schema_axo(ax, state, result=None, show_loads=True, show_supports=True
                     if abs(yi) > 0.6:
                         arrow(ax, (xi, yi, 0), (xi, 0, 0), C_DEP, lw=0.8)
                 u, v = P(x1, y1, 0)
-                ax.text(u, v, f" qy: {ld.qy1:.1f}/{ld.qy2:.1f} N/mm", ha="left",
+                ax.text(u, v, local(f" qy: {ld.qy1:.1f}/{ld.qy2:.1f} N/mm"), ha="left",
                         va="center", fontsize=6.5, color=C_DEP)
         elif ld.type == "moment":
             cnt["M"] += 1; code = f"M{cnt['M']}"
@@ -686,7 +701,7 @@ def draw_buckling_mode(ax, state, be):
                        s.type, ("^", "#1565c0"))
         ax.plot(s.x, 0, mk, color=col, ms=9)
     ax.set_title(tr("Tvar vybočení") +
-                 f"   (λ_cr = {be.lam_cr:.3g},  μ_eff = {be.mu_eff:.3g})",
+                 local(f"   (λ_cr = {be.lam_cr:.3g},  μ_eff = {be.mu_eff:.3g})"),
                  fontsize=9, loc="left")
     ax.set_yticks([]); ax.set_xlabel("x [mm]", fontsize=8)
     ax.set_xlim(-X_PAD * L, (1 + X_PAD) * L)
@@ -1037,7 +1052,7 @@ class EnvelopeCanvas(MplCanvas):
         ax.fill_between(xs, rf, 1.0, where=(rf < 1.0), color="#c62828", alpha=0.25)
         i = int(np.argmin(rf))
         ax.plot(xs[i], rf[i], "o", color="#c62828", ms=6)
-        ax.annotate(f"RF_min={rf[i]:.2f} @ x={xs[i]:.0f}\n{tr('řídí')}: {env.crit_combo}",
+        ax.annotate(local(f"RF_min={rf[i]:.2f}") + f" @ x={xs[i]:.0f}\n{tr('řídí')}: {env.crit_combo}",
                     (xs[i], rf[i]), textcoords="offset points", xytext=(6, 8),
                     fontsize=7, color="#c62828")
         title = tr("min RF podél nosníku (obálka přes %d kombinací)") % env.n_combos

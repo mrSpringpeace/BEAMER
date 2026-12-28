@@ -77,6 +77,16 @@ class SettingsDialog(QDialog):
         self.fmt_cb.currentIndexChanged.connect(self._on_format)
         f.addRow(tr("Formát čísel"), self.fmt_cb)
 
+        self.mark_cb = NoWheelComboBox()
+        self.mark_cb.addItem(tr("Tečka (1.5)"), False)
+        self.mark_cb.addItem(tr("Čárka (1,5)"), True)
+        self.mark_cb.setCurrentIndex(int(bool(SETTINGS.decimal_comma)))
+        self.mark_cb.setToolTip(tr(
+            "Platí v programu a v kopírovaném textu. Soubory (protokoly, CSV, obrázky) "
+            "mají vždy tečku. Do polí jde napsat obojí."))
+        self.mark_cb.currentIndexChanged.connect(self._on_mark)
+        f.addRow(tr("Desetinný oddělovač"), self.mark_cb)
+
         self.dec_sp = NoWheelSpinBox()
         self.dec_sp.setRange(0, 10)
         self.dec_sp.setValue(SETTINGS.decimals)
@@ -132,6 +142,11 @@ class SettingsDialog(QDialog):
         SETTINGS.language = self.lang_cb.currentData()
         SETTINGS.save()
         self.language_changed.emit()
+
+    def _on_mark(self, _):
+        SETTINGS.decimal_comma = bool(self.mark_cb.currentData())
+        SETTINGS.save()
+        self.display_changed.emit()
 
     def _on_theme(self, _):
         SETTINGS.theme = self.theme_cb.currentData()

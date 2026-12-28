@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from .analysis import (beam_column_check, buckling_check, curve_points,
                        station_sides)
 from .i18n import tr
-from .settings import fmt
+from .settings import fmt, local
 
 CRITICAL = ("crit",)
 _ZERO_REL = 1e-6          # menší podíl z největší veličiny skupiny = numerický šum
@@ -26,16 +26,16 @@ def num(value) -> str:
     text = fmt(value)
     if text.startswith("-") and not text.strip("-0."):
         text = text[1:]
-    return text
+    return local(text)
 
 
 def pos(x) -> str:
     """Souřadnice x na 0,1 mm, celá čísla bez desetin."""
-    return f"{x:.1f}".removesuffix(".0")
+    return local(f"{x:.1f}".removesuffix(".0"))
 
 
 def to_text(rows) -> str:
-    """Řádky → text s tabulátory. Desetiny vždy s tečkou."""
+    """Řádky → text s tabulátory. Oddělovač desetin už mají buňky podle Nastavení."""
     return "\n".join("\t".join(row) for row in rows)
 
 

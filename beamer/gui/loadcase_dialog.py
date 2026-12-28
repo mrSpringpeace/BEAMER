@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..i18n import tr
-from ..settings import fmt
+from ..settings import fmt, shown
 from ..model import LoadCase, LoadCombination, new_id, migrate_combinations_to_loads
 from .spin import NoWheelDoubleSpinBox
 
@@ -301,7 +301,7 @@ class LoadCaseBuilderDialog(QDialog):
             is_env = bool(d.get("_envelope"))
             for j, col in enumerate(col_order):
                 v = d.get(col, "")
-                txt = v if isinstance(v, str) else fmt(v)
+                txt = v if isinstance(v, str) else shown(v)
                 it = QTableWidgetItem(txt)
                 if is_env:                     # zvýrazni řádek obálky
                     f = QFont(); f.setBold(True); it.setFont(f)
@@ -317,7 +317,7 @@ class LoadCaseBuilderDialog(QDialog):
             cells = []
             for col in self._col_order:
                 v = d.get(col, "")
-                cells.append(v if isinstance(v, str) else fmt(v))
+                cells.append(v if isinstance(v, str) else shown(v))
             lines.append("\t".join(cells))
         return "\n".join(lines)
 

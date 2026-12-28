@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import re
 from dataclasses import dataclass, asdict, field
 
 _CONFIG_DIR = os.path.join(os.path.expanduser("~"), ".beamer")
@@ -19,6 +20,7 @@ class Settings:
     language: str = "en"            # "cs" | "en"
     number_format: str = "fixed"    # "fixed" | "scientific"
     decimals: int = 2               # počet desetinných míst
+    decimal_comma: bool = False     # čárka v programu a ve schránce; soubory mají vždy tečku
     vvu_combined: bool = False      # VVÚ v jednom grafu
     vvu_show_deform: bool = True    # ve sloučeném VVÚ zobrazit průhyb a pootočení
     schema_show_loads: bool = True      # zobrazit zatížení ve schématu
@@ -59,7 +61,7 @@ def _load() -> Settings:
         with open(_CONFIG_PATH, "r", encoding="utf-8") as f:
             d = json.load(f)
         s = Settings()
-        for k in ("language", "number_format", "decimals", "vvu_combined",
+        for k in ("language", "number_format", "decimals", "decimal_comma", "vvu_combined",
                   "vvu_show_deform", "schema_show_loads", "schema_show_supports",
                   "schema_all_loads", "schema_axo", "shared_library_dir", "last_dir",
                   "theme", "theme_rev", "ui_scale", "results_full", "section_props", "recent_files", "panel_expanded"):
@@ -90,3 +92,24 @@ def fmt(x, sig_for_g=4) -> str:
     if SETTINGS.number_format == "scientific":
         return f"{v:.{d}e}"
     return f"{v:.{d}f}"
+
+
+_POINT = re.compile(r"(?<=\d)\.(?=\d)")
+
+
+def local(text: str, names=()) -> str:
+    """Text s čísly pro obrazovku a schránku: desetinná čárka, je-li zvolená
+    v Nastavení. `names` jsou názvy, které se nemění (ocel „1.4301")."""
+    if not SETTINGS.decimal_comma:
+        return text
+    keep = sorted({n for n in names if _POINT.search(n or "")}, key=len, reverse=True)
+    if not keep:
+        return _POINT.sub(",", text)
+    pattern = r"(?<![\d.])(" + "|".join(map(re.escape, keep)) + r")(?!\d)"
+    return "".join(part if i % 2 else _POINT.sub(",", part)
+                   for i, part in enumerate(re.split(pattern, text)))
+
+
+def shown(x) -> str:
+    """Číslo podle Nastavení pro obrazovku a schránku. Do souborů patří `fmt`."""
+    return local(fmt(x))

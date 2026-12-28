@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (
 from .. import library
 from ..i18n import tr
 from ..model import CrossSectionDef, new_id
-from ..settings import fmt
+from ..settings import shown
 from .plots import SectionCanvas
 
 
@@ -166,7 +166,7 @@ class ProfileLibraryDialog(QDialog):
         if cs is not None and cs.valid:
             self.props.setText(
                 f"{tr('Těžiště ve vstupní soustavě:')}  "
-                f"yT = {fmt(cs.cx_raw)} mm    zT = {fmt(cs.cz_raw)} mm")
+                f"yT = {shown(cs.cx_raw)} mm    zT = {shown(cs.cz_raw)} mm")
         else:
             self.props.setText("")
 

@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..i18n import tr
-from ..settings import fmt
+from ..settings import local, shown
 from ..model import Load
 from ..loadgen import generate_q, make_loads
 from .spin import NoWheelDoubleSpinBox, NoWheelComboBox, UnitForm
@@ -160,15 +160,15 @@ class LoadGenDialog(QDialog):
         warn = ""
         if not res.moment_ok:
             warn = ("\n" + tr("⚠ Moment se nezachová: těžiště zatížení x̄=%s ≠ x_F=%s.")
-                    % (f"{res.x_centroid:.1f}", f"{xF:.1f}"))
+                    % (local(f"{res.x_centroid:.1f}"), local(f"{xF:.1f}")))
         if (res.q1 < 0) != (res.q2 < 0) and res.q1 != 0 and res.q2 != 0:
             warn += "\n" + tr("ⓘ Konce mají opačné znaménko (vyvážení momentu).")
         self.info.setText(
-            f"q1 = {fmt(res.q1)} N/mm   q2 = {fmt(res.q2)} N/mm\n"
-            f"{tr('výslednice')} R = {fmt(res.R)} N   "
-            f"({tr('cíl')} Fz = {fmt(Fz)} N)\n"
-            f"{tr('těžiště')} x̄ = {fmt(res.x_centroid)} mm   "
-            f"({tr('cíl')} x_F = {fmt(xF)} mm)" + warn)
+            f"q1 = {shown(res.q1)} N/mm   q2 = {shown(res.q2)} N/mm\n"
+            f"{tr('výslednice')} R = {shown(res.R)} N   "
+            f"({tr('cíl')} Fz = {shown(Fz)} N)\n"
+            f"{tr('těžiště')} x̄ = {shown(res.x_centroid)} mm   "
+            f"({tr('cíl')} x_F = {shown(xF)} mm)" + warn)
         self._draw(a, b, Fz, xF, res)
 
     def _draw(self, a, b, Fz, xF, res):

@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 
 from ..i18n import tr
 from ..model import Body
+from ..settings import SETTINGS, local
 from .spin import NoWheelDoubleSpinBox, NoWheelComboBox
 
 GRID = 5.0      # snap mřížka [mm]
@@ -260,7 +261,8 @@ class DrawingCanvas(QWidget):
             p.setPen(QPen(QColor(120, 20, 20), 1))
             p.drawEllipse(s, 4, 4)
             # bílá podkladová obálka pro čitelnost
-            label = f"P{i+1}  [{y:.1f}, {z:.1f}]"
+            label = f"P{i+1}  [" + local(f"{y:.1f}; {z:.1f}" if SETTINGS.decimal_comma
+                                         else f"{y:.1f}, {z:.1f}") + "]"
             tp = s + QPointF(7, -5)
             p.setPen(QColor(255, 255, 255))
             for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
@@ -273,7 +275,7 @@ class DrawingCanvas(QWidget):
                               "S-klik: posun plátna · kolečko: zoom"))
         # info o zoomu vpravo nahoře
         p.setPen(QColor(140, 140, 140))
-        p.drawText(W - 130, 14, f"zoom: {self.scale:.2f} px/mm")
+        p.drawText(W - 130, 14, local(f"zoom: {self.scale:.2f} px/mm"))
 
 
 class PolygonEditor(QWidget):

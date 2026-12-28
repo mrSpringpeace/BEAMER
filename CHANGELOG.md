@@ -19,8 +19,9 @@ Version format: **X.XX**
   line marks the point in all charts (not in exported pictures). The
   axonometric view is not clickable.
 - The Section tab shows the RF along the beam above the section.
-- **Numbers always use a decimal point**: in fields, on the result tabs and in
-  copied text. A comma can still be typed.
+- **Decimal point or comma** can be chosen in Settings (point by default). It
+  applies to fields, results, charts and copied text; exported files always use
+  a point. Either can be typed into fields.
 - **Units moved out of the input fields** to their labels. All cards of the left
   panel now fit its default width; supports have one field per line.
 - **Beam drawing:** one label per load and support, arranged in rows that do not

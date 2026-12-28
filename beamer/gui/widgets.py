@@ -65,7 +65,7 @@ from ..model import (
     Material, Support, Hinge, ControlPoint, Load, CrossSectionDef, SectionSegment, Property, new_id,
 )
 from ..i18n import tr
-from ..settings import fmt, SETTINGS
+from ..settings import SETTINGS, local, shown
 from .schema_labels import load_codes
 from .spin import NoWheelDoubleSpinBox, NoWheelComboBox, UnitForm, with_unit
 
@@ -497,7 +497,7 @@ class InputPanel(QWidget):
 
     def _update_len_label(self):
         if hasattr(self, "len_lbl"):
-            self.len_lbl.setText(f"{self.state.length:.1f} mm")
+            self.len_lbl.setText(local(f"{self.state.length:.1f} mm"))
 
     def _on_length(self, v):
         self.state.length = v
@@ -1735,8 +1735,8 @@ class InputPanel(QWidget):
         R = sum((l.q1 + l.q2) / 2 * (l.x2 - l.x1) for l in new_loads)
         QMessageBox.information(
             self, tr("Křivka zatížení"),
-            tr("Načteno %d bodů → %d spojitých úseků.\nVýslednice R = %.1f N.")
-            % (len(pts), len(new_loads), R))
+            local(tr("Načteno %d bodů → %d spojitých úseků.\nVýslednice R = %.1f N.")
+                  % (len(pts), len(new_loads), R)))
 
     def _refresh_loads(self):
         while self.loads_layout.count():
@@ -1763,9 +1763,9 @@ class InputPanel(QWidget):
             if abs(getattr(ld, "Fy", 0.0)) > 1e-9:
                 v += f"  Fy={ld.Fy:.0f} N"
         elif ld.type == "distributed":
-            v = f"  q={ld.q1:.4g}→{ld.q2:.4g} ({ld.x1:.0f}–{ld.x2:.0f})"
+            v = local(f"  q={ld.q1:.4g}→{ld.q2:.4g} ({ld.x1:.0f}–{ld.x2:.0f})")
             if abs(getattr(ld, "qy1", 0.0)) > 1e-9 or abs(getattr(ld, "qy2", 0.0)) > 1e-9:
-                v += f"  qy={ld.qy1:.4g}→{ld.qy2:.4g}"
+                v += local(f"  qy={ld.qy1:.4g}→{ld.qy2:.4g}")
         elif ld.type == "moment":
             v = f"  My={ld.My:.0f} @ x={ld.x:.0f}"
             if abs(getattr(ld, "Mz", 0.0)) > 1e-9:
@@ -1909,7 +1909,7 @@ class InputPanel(QWidget):
                 try:
                     from ..selfweight import summary
                     M, W = summary(self.state, ld)
-                    info.setText(tr("Hmotnost M = %.3f kg, tíha G = %.2f N") % (M, W))
+                    info.setText(local(tr("Hmotnost M = %.3f kg, tíha G = %.2f N") % (M, W)))
                 except Exception as e:
                     info.setText(tr("Vlastní tíhu nelze spočítat: ") + str(e))
 
@@ -2274,10 +2274,10 @@ class ReportPanel(QWidget):
 
         def force(attr):
             """Hodnota VVÚ; na rozhraní se skokem „vlevo / vpravo“."""
-            values = [fmt(d[attr]) for d in ds]
+            values = [shown(d[attr]) for d in ds]
             return values[0] if len(set(values)) == 1 else " / ".join(values)
 
-        head = f"— {tr('Řez')} x = {fmt(d0['x'])} mm —"
+        head = f"— {tr('Řez')} x = {shown(d0['x'])} mm —"
         if note:
             head += f"   ({note})"
         rows = [
@@ -2287,19 +2287,19 @@ class ReportPanel(QWidget):
             ("V [N]", force("V")),
             ("M [N·mm]", force("M")),
             ("Mk [N·mm]", force("Mk")),
-            ("w (průhyb) [mm]", fmt(d0["w"])),
-            ("φ (ohyb. pootočení) [°]", fmt(d0["phi"] * deg)),
-            ("θ (torzní pootočení) [°]", fmt(d0["theta"] * deg)),
+            ("w (průhyb) [mm]", shown(d0["w"])),
+            ("φ (ohyb. pootočení) [°]", shown(d0["phi"] * deg)),
+            ("θ (torzní pootočení) [°]", shown(d0["theta"] * deg)),
         ]
         if getattr(self._state, "torsion_theory", "saint-venant") == "vlasov":
             rows[6:6] = [
-                ("Tsv [N·mm]", fmt(d0["T_sv"])),
-                ("Tω [N·mm]", fmt(d0["T_w"])),
-                ("B [N·mm²]", fmt(d0["B"])),
-                ("θ' (deplanace) [1/mm]", fmt(d0["warping_rate"])),
+                ("Tsv [N·mm]", shown(d0["T_sv"])),
+                ("Tω [N·mm]", shown(d0["T_w"])),
+                ("B [N·mm²]", shown(d0["B"])),
+                ("θ' (deplanace) [1/mm]", shown(d0["warping_rate"])),
             ]
         if abs(d0.get("u", 0.0)) > 1e-9:       # osově zatížený prut
-            rows.insert(5, (tr("u (osový posun) [mm]"), fmt(d0["u"])))
+            rows.insert(5, (tr("u (osový posun) [mm]"), shown(d0["u"])))
         # na rozhraní úseků: blok průřez/napětí/RF pro každý přiléhající úsek
         for d in ds:
             sec = d["section"]; mat = d["material"]
@@ -2311,37 +2311,37 @@ class ReportPanel(QWidget):
             if sec is not None and getattr(sec, "valid", False):
                 rows += [
                     (tr("typ"), str(getattr(sec, "section_type", "?"))),
-                    ("A [mm²]", fmt(sec.A)),
-                    ("Iy [mm⁴]", fmt(sec.Iy)),
-                    ("IT [mm⁴]", fmt(sec.IT)),
-                    ("Iω [mm⁶]", fmt(sec.Iw)),
+                    ("A [mm²]", shown(sec.A)),
+                    ("Iy [mm⁴]", shown(sec.Iy)),
+                    ("IT [mm⁴]", shown(sec.IT)),
+                    ("Iω [mm⁶]", shown(sec.Iw)),
                 ]
             if mat is not None:
                 rows.append((tr("materiál"), getattr(mat, "name", "?")))
             rows += [
-                ("σ max [MPa]", fmt(d["sigma_max"])),
-                ("τ max [MPa]", fmt(d["tau_max"])),
-                ("σ_red (von Mises) [MPa]", fmt(d["mises_max"])),
-                ("RF_yield / RF_ult", f"{fmt(d['RF_yield'])} / {fmt(d['RF_ultimate'])}"),
+                ("σ max [MPa]", shown(d["sigma_max"])),
+                ("τ max [MPa]", shown(d["tau_max"])),
+                ("σ_red (von Mises) [MPa]", shown(d["mises_max"])),
+                ("RF_yield / RF_ult", f"{shown(d['RF_yield'])} / {shown(d['RF_ultimate'])}"),
             ]
             if d.get("RF_local_buckling") is not None:
                 rows.append(("RF_local buckling",
-                             f"{fmt(d['RF_local_buckling'])} ({tr(d.get('critical_wall', ''))})"))
+                             f"{shown(d['RF_local_buckling'])} ({tr(d.get('critical_wall', ''))})"))
             if d.get("RF_crippling") is not None:
-                rows.append(("RF_crippling", fmt(d["RF_crippling"])))
+                rows.append(("RF_crippling", shown(d["RF_crippling"])))
             if d.get("local_stability_note"):
                 rows.append((tr("Lokální stabilita"), tr(d["local_stability_note"])))
-            rows.append(("RF", f"{fmt(d['RF'])}  ({d['critical']})"))
+            rows.append(("RF", f"{shown(d['RF'])}  ({d['critical']})"))
             if d.get("materials"):        # složený PID → rozpad per materiál
                 rows.append((tr("  — per materiál (σ / τ / σ_red) —"), ""))
                 if d.get("b1_fallback"):
                     rows.append((tr("  ⚠ FEM pole selhalo – jen normálové σ (τ=0)!"), ""))
                 for mm in d["materials"]:
                     rows.append((f"  {mm['material']} [MPa]",
-                                 f"{fmt(mm.get('sigma_max', 0))} / {fmt(mm.get('tau_max', 0))}"
-                                 f" / {fmt(mm.get('mises_max', mm.get('sigma_max', 0)))}"))
+                                 f"{shown(mm.get('sigma_max', 0))} / {shown(mm.get('tau_max', 0))}"
+                                 f" / {shown(mm.get('mises_max', mm.get('sigma_max', 0)))}"))
                     rows.append((f"  {mm['material']}: RF_y / RF_u",
-                                 f"{fmt(mm.get('RF_yield', 0))} / {fmt(mm.get('RF_ultimate', 0))}"))
+                                 f"{shown(mm.get('RF_yield', 0))} / {shown(mm.get('RF_ultimate', 0))}"))
         self.table.setRowCount(0)
         for name, val in rows:
             r = self.table.rowCount()
