@@ -184,6 +184,18 @@ def test_stress_chart_legend_contains_every_value_of_text(show, name):
     assert ("posouzení" in axes[2].get_title(loc="left")) == (name == "biaxial")
 
 
+def test_rounding_noise_is_drawn_as_zero_stress(show):
+    from beamer.section import CrossSection, make_I
+    canvas = show().section_panel.stress_canvas
+    section = CrossSection(pts_xy=make_I(120.0, 80.0, 80.0, 5.0, 8.0, 8.0)[0])
+    canvas.plot(section, 0.0, -4e-9, 5e5, 0.0, assessed=(6.68, 7.6e-12, 6.68))
+    sigma, tau, _ = canvas.fig.axes
+    assert max(abs(sigma.lines[1].get_xdata())) > 1.0
+    assert not any(tau.lines[1].get_xdata())
+    assert "posouzení" not in tau.get_title(loc="left")
+    assert "V=0 N" in canvas.fig._suptitle.get_text()
+
+
 def test_ampersand_in_english_tab_title_is_visible(show, monkeypatch):
     w = show()
     monkeypatch.setattr(SETTINGS, "language", "en")

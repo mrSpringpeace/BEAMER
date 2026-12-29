@@ -19,6 +19,8 @@ Version format: **X.XX**
   opposite signs, and that of σ under bending in two planes.
 - When the RF is the same on both sides of a force, the side with the higher
   shear is shown.
+- Fixed: where the shear force is zero, the stress chart drew rounding noise
+  (about 1e-12 MPa) as a full shear stress diagram.
 - Fixed: missing "&" in the English title of the Section tab.
 
 ## 1.47

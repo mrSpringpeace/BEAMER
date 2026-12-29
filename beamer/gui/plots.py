@@ -1288,6 +1288,11 @@ class StressCanvas(MplCanvas):
         tau = np.array(prof.tau)
         mises = np.array(prof.mises)
 
+        # zaokrouhlovací šum (V ≈ 1e-9 N uprostřed nosníku) není průběh napětí
+        noise = 1e-6*max((np.nanmax(np.abs(a), initial=0.0) for a in (sigma, tau, mises)))
+        sigma, tau, mises = (a if np.nanmax(np.abs(a), initial=0.0) > noise
+                             else np.where(np.isnan(a), a, 0.0) for a in (sigma, tau, mises))
+
         axes = self.fig.subplots(1, 3, sharey=True)
         data = [("σ [MPa]", sigma, "#1565c0"),
                 ("τ [MPa]", tau, "#2e7d32"),
@@ -1303,12 +1308,12 @@ class StressCanvas(MplCanvas):
             if fin.size:
                 legend = f"max {num(float(fin.max()))}\nmin {num(float(fin.min()))}"
                 peak = float(fin[np.argmax(np.abs(fin))])
-                if limit is not None and abs(limit - abs(peak)) > 1e-3*max(limit, abs(peak)):
+                if limit is not None and abs(limit - abs(peak)) > max(noise, 1e-3*limit):
                     ax.axvline(math.copysign(limit, peak), color=color, lw=1.0, ls="--")
                     legend += f"\n{tr('posouzení')} {num(limit)}"
                 ax.set_title(legend, fontsize=7, loc="left", color=color)
         axes[0].set_ylabel(tr("z [mm od těžiště]"), fontsize=8)
-        self.fig.suptitle(f"{tr('Napjatost')}  (M={M:.0f} N·mm, V={V:.0f} N)", fontsize=9)
+        self.fig.suptitle(f"{tr('Napjatost')}  (M={round(M) + 0} N·mm, V={round(V) + 0} N)", fontsize=9)
         self.draw()
 
 
