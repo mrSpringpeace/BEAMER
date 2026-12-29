@@ -1139,7 +1139,7 @@ class InputPanel(QWidget):
         lsp = _spin(seg.length, 0.01, 1e6, 50, 1, "mm")
         lsp.valueChanged.connect(lambda val, s=seg, b=box: self._set_part_length(s, val, b))
         f.addRow(tr("Délka:"), lsp)
-        # součinitel vzpěrné délky μ (L_vzpěr = μ·L); posouzení vzpěru fáze 1
+        # součinitel vzpěrné délky μ (L_vzpěr = μ·L); posouzení vzpěru per úsek
         musp = _spin(getattr(seg, "buckling_mu", 1.0), 0.1, 10.0, 0.1, 2)
         musp.setToolTip(tr("Součinitel vzpěrné délky μ: kloub-kloub 1.0, "
                            "vetknutí-volný 2.0, vetknutí-kloub 0.7, vetknutí-vetknutí 0.5"))

@@ -48,7 +48,7 @@ class Support:
     spring_ry: float = 0.0   # tuhost rotační (ohybové) pružiny [N·mm/rad] (typ "spring")
     settlement: float = 0.0  # předepsaný svislý posun podpory [mm] (kladné = nahoru)
     gap: float = 0.0         # vůle podpory [mm]: uzel volný v ±gap, pak dosedne (kontakt)
-    # Explicitní 3D volby. None zachovává historickou sémantiku typu podpory.
+    # Explicitní 3D volby. None zachovává výchozí sémantiku typu podpory.
     restrain_y: Optional[bool] = None       # vodorovný příčný posun v
     restrain_rz: Optional[bool] = None      # pootočení kolem z
     restrain_torsion: Optional[bool] = None # pootočení kolem x
@@ -222,7 +222,7 @@ class ProjectState:
     sigma_red_mode: str = "exact"     # σ_red: "exact" (skutečné max von Mises po řezu)
                                       #        | "combined" (konzervativní √(σ_max²+3τ_max²))
     tau_mode: str = "conservative"    # skládání smyku: "conservative" (|τ_V|+|τ_t|,
-                                      #   Žuravskij – výchozí, jako dosud)
+                                      #   Žuravskij – výchozí)
                                       # | "exact" (plné 2D pole Pilkey Ψ/Φ, vektorově;
                                       #   vyžaduje FEM průřezu → build_section(exact=True))
     theory: Theory = "euler-bernoulli"

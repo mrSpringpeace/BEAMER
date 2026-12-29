@@ -239,10 +239,10 @@ def build_report(state, result, margins, include_envelope=False) -> str:
                          f"σ_cr={fmt(r['sigma_cr'])} MPa  P_cr={fmt(r['P_cr'])} N  "
                          f"RF_vzpěr={fmt(r['RF'])}")
             L.append(f"  RF_vzpěr,min = {fmt(bc.rf_min)} ({tr('řídí')} {bc.crit_label})")
-            L.append("  " + tr("(slabá osa I_min, L_vzpěr=μ·L_úseku; fáze 1 – bez interakce s ohybem)"))
+            L.append("  " + tr("(slabá osa I_min, L_vzpěr=μ·L_úseku; bez interakce s ohybem)"))
             L.append("")
 
-        # fáze 2: bifurkace soustavy (vlastní čísla) – dražší (~0,3 s), jen export
+        # bifurkace soustavy (vlastní čísla) – dražší (~0,3 s), jen export
         if include_envelope:
             from .analysis import buckling_eigen_check
             try:

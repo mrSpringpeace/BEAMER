@@ -66,8 +66,8 @@ def _prop_signature(state, prop):
     """Obsahová signatura složeného PID (geometrie + G/E materiálů) pro cache
     sítě/warpingu – FEM se pak nepočítá znovu pro každou stanici. Geometrii
     profilu zachycuje _sec_signature (typ, params, polygon_points, bodies,
-    shapes, rotation) – dřívější zkrácená verze (jen type+params) přehlédla
-    editaci polygonového/konstrukčního profilu → stale GJ/τ."""
+    shapes, rotation) – jen type+params by přehlédly editaci
+    polygonového/konstrukčního profilu → stale GJ/τ."""
     from .sections_along import section_by_id
     from .composite import _material_by_id
     from .section import _sec_signature
@@ -308,8 +308,7 @@ def composite_stress_field(state, prop, N, My, Mk, V=0.0, Mz=0.0, dT=0.0,
             cum += Ee[idx] * (zc[idx] - w.z_NA) * Ae[idx]
 
         # biaxiál: pro Mz≠0 nebo nesymetrický složený řez (EIyz≠0) plný vzorec
-        # nesymetrického ohybu s modulem váženými tuhostmi; jinak uniaxiál (byte-
-        # identické s dřívějším chováním)
+        # nesymetrického ohybu s modulem váženými tuhostmi; jinak uniaxiál
         yc, he = comp["yc"], comp["he"]
         order_y = np.argsort(yc)[::-1]
         QEy = np.zeros(len(yc))

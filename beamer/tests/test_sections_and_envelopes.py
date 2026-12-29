@@ -1,4 +1,4 @@
-"""Regrese nálezů auditu BEAMER 1.42 z 2026-09-11."""
+"""Regresní testy geometrie průřezů, kombinací a obálek."""
 from __future__ import annotations
 
 import pytest

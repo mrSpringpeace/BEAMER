@@ -1,6 +1,6 @@
 """Knihovna materiálů a profilů – dvouúrovňová: uživatelská + sdílená.
 
-  • Uživatelská (lokální): ~/.beamer/  – per-user, čtení i zápis (jako dosud).
+  • Uživatelská (lokální): ~/.beamer/  – per-user, čtení i zápis.
   • Sdílená (úložiště):    složka z nastavení (SETTINGS.shared_library_dir) –
     společná knihovna; čtení vždy, zápis jen přes „Publikovat" (s potvrzením).
 

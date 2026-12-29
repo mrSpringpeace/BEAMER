@@ -713,7 +713,7 @@ def _title_with_extremes(ax, title, x, arr, color):
 
 
 def draw_buckling_mode(ax, state, be):
-    """Tvar vybočení (fáze 2): nedeformovaná osa + první vlastní tvar (normovaný),
+    """Tvar vybočení: nedeformovaná osa + první vlastní tvar (normovaný),
     značky podpor, popisek λ_cr a μ_eff. `be` = BucklingEigenResult."""
     L = state.length
     x = np.asarray(be.x_mode)
@@ -735,7 +735,7 @@ def draw_buckling_mode(ax, state, be):
 
 
 class BucklingCanvas(BeamAxisCanvas):
-    """Plátno tvaru vybočení (vzpěr fáze 2). `be`=None → informační hláška."""
+    """Plátno tvaru vybočení (vzpěr soustavy). `be`=None → informační hláška."""
 
     def __init__(self):
         super().__init__(figsize=(6, 3.0))

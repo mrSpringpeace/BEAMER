@@ -21,7 +21,7 @@ na druhém neprázdném řádku:
       N_circular_holes
       d y z
 
-Mapování do našeho modelu:
+Mapování do modelu BEAMERu:
   Mode A  →  jedno Body (vnější obrys + díry + kruhové díry → polygon-32)
   Mode B  →  každý segment = jedno Body (offset polyline o ±t/2);
              kruhové díry se přiřadí podle geografického obsahu k tělesu,

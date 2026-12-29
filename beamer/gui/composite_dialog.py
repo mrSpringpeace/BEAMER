@@ -1,9 +1,8 @@
 """Okno skladby složeného PID – poskládání profilů z knihovny průřezů.
 
 Mutuje `prop.composite_parts` (list dict {section_id, material_id, dy, dz, angle}).
-Vlevo tabulka částí, vpravo živý náhled sestaveného průřezu. Materiál se u částí
-už zadává (uloží se), ale výpočet je zatím jednomateriálový (geometrie) – modulem
-vážený vícemateriálový výpočet přijde jako další krok.
+Vlevo tabulka částí, vpravo živý náhled sestaveného průřezu. Výpočet váží
+tuhost a napětí podle materiálu každé části.
 """
 from __future__ import annotations
 
@@ -55,8 +54,8 @@ class CompositeEditorDialog(QDialog):
         addb = QPushButton(tr("+ Přidat profil"))
         addb.clicked.connect(self._add)
         lv.addWidget(addb)
-        note = QLabel(tr("Poznámka: výpočet je zatím jednomateriálový (geometrie). "
-                         "Materiál částí se uloží pro budoucí vícemateriálový výpočet."))
+        note = QLabel(tr("Tuhost a napětí se počítají podle materiálu každé části. "
+                         "A, Iy a Iz v náhledu jsou geometrické."))
         note.setObjectName("hint")
         note.setWordWrap(True)
         lv.addWidget(note)

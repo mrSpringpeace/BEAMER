@@ -4,9 +4,7 @@ Každá část = dict {section_id, material_id, dy, dz, angle}. Geometrie každ�
 se vezme z knihovního průřezu (centroidálně), otočí o `angle` a posune o (dy,dz);
 všechny části se sloučí do jednoho vícetělesového CrossSectionDef (`bodies`).
 
-Toto je GEOMETRICKÉ skládání (v1 – „kalená tyč v trubce" vypadá správně a spočítá
-se jako dnešní jednomateriálový kompozit). Modulem vážený vícemateriálový výpočet
-(EA, EIy, neutrální osa, σ per materiál) přijde jako druhý krok.
+Obsahuje i modulem vážený výpočet (EA, EIy, neutrální osa, σ per materiál).
 """
 from __future__ import annotations
 
