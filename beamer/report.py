@@ -76,7 +76,7 @@ def build_report(state, result, margins, include_envelope=False) -> str:
     # ── úseky: materiál, průřez, kritický RF ──
     from .sections_along import normalized_segments
     from .section import build_section
-    from .analysis import critical_per_part, curve_points
+    from .analysis import critical_per_part, curve_points, governing_order
     from .sections_along import eff_defs, material_for_segment
     segs = normalized_segments(state)
     parts_crit = critical_per_part(state, margins) if margins else [None]*len(segs)
@@ -166,7 +166,7 @@ def build_report(state, result, margins, include_envelope=False) -> str:
         L.append("")
 
     if margins:
-        crit = min(margins, key=lambda mm: mm.RF)
+        crit = min(margins, key=governing_order)
         L.append(tr("POSOUZENÍ (RF = reserve factor, ≥ 1 vyhovuje)"))
         if getattr(state, "torsion_theory", "saint-venant") == "vlasov":
             L.append(tr("  Torze: Vlasov (7 DOF, bráněná/volná deplanace, "

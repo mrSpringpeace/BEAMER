@@ -1266,7 +1266,11 @@ class StressCanvas(MplCanvas):
         self.draw()
 
     def plot(self, section, N, V, M, Mk, Vy=0.0, Mz=0.0,
-             B=0.0, T_sv=None, T_w=0.0, warping=False, tau_exact=False):
+             B=0.0, T_sv=None, T_w=0.0, warping=False, tau_exact=False, samples=160,
+             assessed=None):
+        """`samples` = hustota bodů po výšce, stejná jako v posouzení.
+        `assessed` = (σ, τ, σ_red) z posouzení: kde je posouzení konzervativní a
+        průběh jeho hodnoty nedosáhne, vyznačí se čárkovaně i v popisku."""
         self.fig.clear()
         if section is None or not section.valid:
             ax = self.fig.add_subplot(111)
@@ -1276,7 +1280,7 @@ class StressCanvas(MplCanvas):
             return
 
         prof = stress_profile(
-            section, N, V, M, Mk, n=160, Vy=Vy, Mz=Mz,
+            section, N, V, M, Mk, n=samples, Vy=Vy, Mz=Mz,
             B=B, T_sv=T_sv, T_w=T_w, warping=warping, tau_exact=tau_exact,
         )
         z = np.array(prof.z)
@@ -1284,11 +1288,16 @@ class StressCanvas(MplCanvas):
         tau = np.array(prof.tau)
         mises = np.array(prof.mises)
 
+        # zaokrouhlovací šum (V ≈ 1e-9 N uprostřed nosníku) není průběh napětí
+        noise = 1e-6*max((np.nanmax(np.abs(a), initial=0.0) for a in (sigma, tau, mises)))
+        sigma, tau, mises = (a if np.nanmax(np.abs(a), initial=0.0) > noise
+                             else np.where(np.isnan(a), a, 0.0) for a in (sigma, tau, mises))
+
         axes = self.fig.subplots(1, 3, sharey=True)
         data = [("σ [MPa]", sigma, "#1565c0"),
                 ("τ [MPa]", tau, "#2e7d32"),
                 ("σ_red [MPa]", mises, "#c62828")]
-        for ax, (title, arr, color) in zip(axes, data):
+        for ax, (title, arr, color), limit in zip(axes, data, assessed or (None,)*3):
             ax.axvline(0, color="#999", lw=0.8)
             ax.plot(arr, z, color=color, lw=1.5)
             ax.fill_betweenx(z, arr, 0, color=color, alpha=0.15)
@@ -1297,10 +1306,14 @@ class StressCanvas(MplCanvas):
             ax.tick_params(labelsize=7)
             fin = arr[np.isfinite(arr)]
             if fin.size:
-                ax.set_title(f"max {num(float(fin.max()))}\nmin {num(float(fin.min()))}",
-                             fontsize=7, loc="left", color=color)
+                legend = f"max {num(float(fin.max()))}\nmin {num(float(fin.min()))}"
+                peak = float(fin[np.argmax(np.abs(fin))])
+                if limit is not None and abs(limit - abs(peak)) > max(noise, 1e-3*limit):
+                    ax.axvline(math.copysign(limit, peak), color=color, lw=1.0, ls="--")
+                    legend += f"\n{tr('posouzení')} {num(limit)}"
+                ax.set_title(legend, fontsize=7, loc="left", color=color)
         axes[0].set_ylabel(tr("z [mm od těžiště]"), fontsize=8)
-        self.fig.suptitle(f"{tr('Napjatost')}  (M={M:.0f} N·mm, V={V:.0f} N)", fontsize=9)
+        self.fig.suptitle(f"{tr('Napjatost')}  (M={round(M) + 0} N·mm, V={round(V) + 0} N)", fontsize=9)
         self.draw()
 
 

@@ -2,6 +2,27 @@
 
 Version format: **X.XX**
 
+## 1.48
+
+- **More accurate stress peaks.** The first moment of area is computed exactly
+  instead of from strips, and stresses are always evaluated at the centroid, at
+  the extreme fibres and on both sides of every change of width. Stress and RF
+  therefore differ slightly from 1.47, mostly by a few hundredths of a percent.
+  Where the junction of web and flange governs (high shear and bending together),
+  σ_red came out up to 2 % higher in our checks, so **the RF can be up to 2 %
+  lower**. Recheck beams whose RF is just above 1.
+- Fixed: the stress chart on the Section tab could show other peaks than the text
+  beside it, by up to about 20 % for τ with the exact shear mode or Vlasov
+  torsion. The RF always used the values in the text. Where the assessment is
+  deliberately higher than the curve, its value is drawn as a dashed line.
+- Fixed: the position z of the largest τ could be off when shear and torsion have
+  opposite signs, and that of σ under bending in two planes.
+- When the RF is the same on both sides of a force, the side with the higher
+  shear is shown.
+- Fixed: where the shear force is zero, the stress chart drew rounding noise
+  (about 1e-12 MPa) as a full shear stress diagram.
+- Fixed: missing "&" in the English title of the Section tab.
+
 ## 1.47
 
 - **Key places tab** replaces the Report tab: the critical section, peaks of

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .analysis import (beam_column_check, buckling_check, curve_points,
+from .analysis import (beam_column_check, buckling_check, curve_points, governing_order,
                        peaks_x, reserves_along_beam, station_sides)
 from .i18n import tr
 from .settings import fmt, local
@@ -67,13 +67,13 @@ class Place:
 
 
 def governing(stations):
-    """Řídicí stanice: nejnižší RF, při shodě vyšší σ_red, potom menší x."""
-    return min(stations, key=lambda r: (r.RF, -r.mises_max, r.x), default=None)
+    """Řídicí stanice: nejnižší RF, při shodě vyšší σ_red a τ, potom menší x."""
+    return min(stations, key=governing_order, default=None)
 
 
 def _worst_side(sides) -> int:
     rated = [i for i, d in enumerate(sides) if d.get("RF") is not None]
-    return min(rated, key=lambda i: (sides[i]["RF"], -sides[i]["mises_max"]), default=0)
+    return min(rated, key=lambda i: governing_order(sides[i]), default=0)
 
 
 def _of_segment(sides, seg_index) -> int:

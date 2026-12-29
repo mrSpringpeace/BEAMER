@@ -171,6 +171,43 @@ def test_clipboard_gets_plain_text_with_decimal_point(show):
     assert "\u2029" not in data.text()
 
 
+@pytest.mark.parametrize("name", ["planar", "biaxial"])
+def test_stress_chart_legend_contains_every_value_of_text(show, name):
+    w = show(name)
+    rows = {r.split("\t")[0]: r.split("\t") for r in
+            w.section_panel.text.toPlainText().split("\n") if "\t" in r}
+    axes = w.section_panel.stress_canvas.fig.axes
+    for ax, label in zip(axes, ("σ max", "τ max", "σ_red max")):
+        numbers = ax.get_title(loc="left").replace("-", "").split()
+        assert rows[label][1] in numbers
+    # posouzení σ_red při ohybu ve dvou rovinách je horní mez nad průběhem
+    assert ("posouzení" in axes[2].get_title(loc="left")) == (name == "biaxial")
+
+
+def test_rounding_noise_is_drawn_as_zero_stress(show):
+    from beamer.section import CrossSection, make_I
+    canvas = show().section_panel.stress_canvas
+    section = CrossSection(pts_xy=make_I(120.0, 80.0, 80.0, 5.0, 8.0, 8.0)[0])
+    canvas.plot(section, 0.0, -4e-9, 5e5, 0.0, assessed=(6.68, 7.6e-12, 6.68))
+    sigma, tau, _ = canvas.fig.axes
+    assert max(abs(sigma.lines[1].get_xdata())) > 1.0
+    assert not any(tau.lines[1].get_xdata())
+    assert "posouzení" not in tau.get_title(loc="left")
+    assert "V=0 N" in canvas.fig._suptitle.get_text()
+
+
+def test_ampersand_in_english_tab_title_is_visible(show, monkeypatch):
+    w = show()
+    monkeypatch.setattr(SETTINGS, "language", "en")
+    w._retranslate()
+    try:
+        # samotné & by Qt vzal jako klávesovou zkratku a nezobrazil
+        assert w.center_tabs.tabText(3) == "Cross-section && stress"
+    finally:
+        monkeypatch.undo()
+        w._retranslate()
+
+
 # ── karta Místa ──
 def _cells(table, row):
     return [table.item(row, c).text() for c in range(table.columnCount())]
@@ -344,7 +381,7 @@ def test_click_in_any_chart_selects_place_on_both_cards(show, index):
     assert w.section_panel._place.x == 800.0
     # na skoku horší strana: vlevo od síly je větší V, tedy nižší RF
     sides = w.section_panel._place.sides
-    assert w.section_panel._place.d["RF"] == min(d["RF"] for d in sides)
+    assert w.section_panel._place.d["RF"] == pytest.approx(min(d["RF"] for d in sides), rel=1e-8)
     assert w.overview_panel.picker.x_spin.value() == 800.0
     assert all(c.place_x == 800.0 for c in _place_canvases(w))
     # klik nepřepíná kartu

@@ -315,6 +315,7 @@ EN = {
     "Chyba": "Error",
     "VVÚ v jednom grafu": "Diagrams in one chart",
     "Průřez a napjatost": "Cross-section & stress",
+    "posouzení": "assessed",
     "Posouzení (RF)": "Assessment (RF)",
     "Výsledek není k dispozici.": "No result available.",
     "materiál": "material",
