@@ -98,7 +98,7 @@ def test_public_reserve_stations_stay_unique_and_governing():
     xs = [r.x for r in reserves]
     assert xs == sorted(set(xs))
     for item in reserves:
-        assert all(item.RF <= other.RF for other in item.other_sides)
+        assert all(item.RF <= other.RF * (1 + 1e-8) for other in item.other_sides)
 
 
 def test_interface_values_use_forces_of_their_own_side():

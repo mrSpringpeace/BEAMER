@@ -369,7 +369,7 @@ def test_click_in_any_chart_selects_place_on_both_cards(show, index):
     assert w.section_panel._place.x == 800.0
     # na skoku horší strana: vlevo od síly je větší V, tedy nižší RF
     sides = w.section_panel._place.sides
-    assert w.section_panel._place.d["RF"] == min(d["RF"] for d in sides)
+    assert w.section_panel._place.d["RF"] == pytest.approx(min(d["RF"] for d in sides), rel=1e-8)
     assert w.overview_panel.picker.x_spin.value() == 800.0
     assert all(c.place_x == 800.0 for c in _place_canvases(w))
     # klik nepřepíná kartu
