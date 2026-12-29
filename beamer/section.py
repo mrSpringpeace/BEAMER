@@ -1,6 +1,5 @@
 """Výpočetní jádro průřezu a napjatosti.
 
-Portováno z kolegova programu (section_analyzer) – ověřené jádro:
   • přesné charakteristiky polygonu (Greenova věta)
   • scanline statický moment Q, šířka, tloušťka stěny
   • IT (St. Venant) – 4 strategie, warping Iω (Vlasov), střed smyku
@@ -653,7 +652,7 @@ class CrossSection:
 
     # ─── warping Iω (Vlasov) ─────────────────────────────────
     def _approx_Iw(self):
-        # Pro kompozit (více disjunktních těles) je Iω věcí FEM (fáze 2);
+        # Pro kompozit (více disjunktních těles) počítá Iω jen FEM;
         # otevřený tenkostěnný odhad zde nedává smysl bez topologie.
         if self.bodies_c:
             return 0.0
@@ -1403,9 +1402,9 @@ def _build_section_impl(sdef, fem: bool = True, exact: bool = False) -> CrossSec
     if t == "rectangle":
         pts, walls, sl, IT = make_rect(gv("b", 100), gv("h", 200))
     elif t == "box":
-        # Dutý obdélník (RHS) = jedno těleso s pravoúhlou dírou. Dřívější zápis
-        # jako jeden polygon (vnější+vnitřní body za sebou) vedl k rozpojenému
-        # obrysu; korektně je to outer + hole. IT dle Bredt-Batho (uzavřený).
+        # Dutý obdélník (RHS) = jedno těleso s pravoúhlou dírou
+        # (outer + hole). Jeden polygon s vnějšími a vnitřními body za sebou
+        # by měl rozpojený obrys. IT dle Bredt-Batho (uzavřený).
         H = gv("H", 200); B = gv("B", 100); tw = gv("tw", 6)
         outer = [(-B/2, -H/2), (B/2, -H/2), (B/2, H/2), (-B/2, H/2)]
         bi, hi = B - 2*tw, H - 2*tw

@@ -11,9 +11,8 @@ Prostorový prutový prvek, 6 DOF na uzel:
 Volitelný Vlasovův režim přidává 7. DOF:
   6: θx' (deplanace / podélná derivace torzního pootočení)
 
-FÁZE A (biaxiál): dvě ohybové roviny jsou zatím DEKUPLOVANÉ (bez Iyz vazby) –
-planar úloha (Fy=Mz=0) dává identické výsledky jako dřívější 4-DOF solver.
-Iyz spřažení (šikmý ohyb) = fáze B.
+Ohybové roviny jsou nezávislé, pokud Iyz = 0. U nesymetrického průřezu je
+spřahuje tuhost EIyz (šikmý ohyb).
 
 Jednotky: mm, N, MPa(N/mm²). Tah kladný. Svislé zatížení +nahoru.
 """
@@ -37,7 +36,7 @@ class BeamPoint:
     phi: float    # ohybové pootočení θy (rad)
     theta: float  # torzní pootočení (rad)
     u: float = 0.0      # osový posun (mm, x) – prodloužení/zkrácení prutu
-    # druhá rovina (x-y) – biaxiál (fáze A: nenulové jen při Fy/Mz)
+    # druhá rovina (x-y) – biaxiál (nenulové při Fy/Mz nebo Iyz ≠ 0)
     v: float = 0.0      # průhyb vodorovný (mm, y)
     V_y: float = 0.0    # posouvající síla vodorovná (N)
     M_z: float = 0.0    # ohybový moment kolem osy z (N·mm)
@@ -787,9 +786,8 @@ def solve_beam(state, factors=None) -> SolverResult:
         hold_tx = (sup.type in ("fixed", "pin")) if hold_tx is None else bool(hold_tx)
         hold_warp = (sup.type == "fixed") if hold_warp is None else bool(hold_warp)
         # DOF: 0:u 1:w 2:θy 3:v 4:θz 5:θx [6:θx']. Vodorovný příčný posun v (d+3) drží
-        # každá podpora (fáze A: laterální podepření v obou příčných rovinách;
-        # v je dekuplované od w, takže planar výsledek se nemění), vetknutí drží
-        # navíc θz (d+4). Iyz spřažení a přesná 3D sémantika podpor = fáze B/C.
+        # každá podpora (laterální podepření v obou příčných rovinách), vetknutí
+        # navíc θz (d+4).
         if sup.type == "spring":
             kz = float(getattr(sup, "spring_z", 0.0) or 0.0)
             kry = float(getattr(sup, "spring_ry", 0.0) or 0.0)

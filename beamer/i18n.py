@@ -148,6 +148,11 @@ EN = {
     "Demo nosník": "Demo beam",
     "Nastavení…": "Settings…",
     "O programu": "About",
+    "Používá knihovny Qt, PySide6 a GEOS pod licencí GNU LGPL "
+    "a další knihovny s otevřeným kódem.":
+        "Uses the Qt, PySide6 and GEOS libraries under the GNU LGPL "
+        "and other open-source libraries.",
+    "Licence použitých knihoven": "Licenses of the libraries used",
     "Statická analýza přímého nosníku a posouzení napjatosti po průřezu. "
     "Letecké konstrukční výpočty (VVÚ, průhyb, RF).":
         "Static analysis of a straight beam and cross-section stress assessment. "
@@ -497,7 +502,7 @@ EN = {
     "q2 (svislé):": "q2 (vertical):",
     "qy1 (vodorovné, +y):": "qy1 (horizontal, +y):",
     "qy2 (vodorovné):": "qy2 (horizontal):",
-    # etapa B: presny smykovy tok + zaobleni koutu
+    # přesný smykový tok a zaoblení koutů
     "τ:": "τ:",
     "konzervativní (|τV|+|τt|)": "conservative (|τV|+|τt|)",
     "přesné 2D pole (FEM)": "exact 2D field (FEM)",
@@ -514,7 +519,7 @@ EN = {
     "Zobrazit průhyb a pootočení": "Show deflection and rotation",
     "deformovaný tvar": "deformed shape",
     "Všechny veličiny jsou nulové": "All quantities are zero",
-    # etapa D: lokální boulení a crippling
+    # lokální boulení a crippling
     "Pole boulení a:": "Buckling bay a:",
     "dlouhá deska": "long plate",
     "Rozteč příčných podpor stěny pro lokální boulení; 0 = konzervativní dlouhá deska.":
@@ -529,7 +534,7 @@ EN = {
     "Needham/Gerard, jen pro známou topologii.":
         "Local buckling: classical plate theory; crippling: empirical "
         "Needham/Gerard method, known topology only.",
-    # 1.43 – zatížení hmotností, měřítko rozhraní
+    # zatížení hmotností, měřítko rozhraní
     "+ Hmotnost": "+ Mass",
     "Hmotnost": "Mass",
     "Bodové břemeno zadané hmotností (Fz = −m·g)": "Point mass load (Fz = −m·g)",
@@ -557,12 +562,12 @@ EN = {
     "Vlastní tíhu nelze spočítat: ": "Self-weight cannot be evaluated: ",
     "q(x) = −ρ·A(x)·g svisle dolů, po úsecích z hustoty materiálu a plochy průřezu (náběh i složený PID). Přepočítá se při každé změně průřezu či materiálu. Přetížení n zadej faktorem zatěžovacího stavu.":
         "q(x) = −ρ·A(x)·g vertically downward, per segment from material density and section area (tapers and composite PIDs included). Re-evaluated on every section or material change. Enter load factor n as the load-case factor.",
-    # 1.44 – doplnění chybějících překladů (karty, reporty, editory, DOCX)
+    # karty, reporty, editory, DOCX
     "Poskládej profily z knihovny. Poloha dy,dz je vzájemná mezi profily [mm]; náhled se vztahuje k těžišti sestavy.":
         "Assemble profiles from the library. Position dy,dz is relative between profiles [mm]; the preview refers to the assembly centroid.",
     "+ Přidat profil": "+ Add profile",
-    "Poznámka: výpočet je zatím jednomateriálový (geometrie). Materiál částí se uloží pro budoucí vícemateriálový výpočet.":
-        "Note: each part keeps its own material; stiffness and stresses are modulus-weighted per material.",
+    "Tuhost a napětí se počítají podle materiálu každé části. A, Iy a Iz v náhledu jsou geometrické.":
+        "Stiffness and stress use the material of every part. A, Iy and Iz in the preview are geometric.",
     "Skladba složeného průřezu": "Composite section assembly",
     "Profil": "Profile",
     "Nejdřív přidej průřez s geometrií do knihovny (Průřezy). Typ „přímé zadání“ skládat nejde.":
@@ -616,7 +621,7 @@ EN = {
     "VVÚ": "Internal forces",
     "Napětí podél nosníku": "Stress along beam",
     "▶ Spočítat vzpěr": "▶ Compute buckling",
-    "Vzpěr fáze 2 – stiskni „Spočítat vzpěr“.": "Buckling phase 2 – press “Compute buckling”.",
+    "Vzpěr soustavy – stiskni „Spočítat vzpěr“.": "System buckling – press “Compute buckling”.",
     "Vzpěr": "Buckling",
     "Naposledy otevřeno": "Recent files",
     "Export protokolu (DOCX)…": "Export report (DOCX)…",
@@ -682,8 +687,8 @@ EN = {
     "vnucený posun": "prescribed settlement",
     "vůle": "clearance",
     "VZPĚRNÁ STABILITA (Johnson-Euler, tlačené úseky)": "COLUMN BUCKLING (Johnson-Euler, compressed segments)",
-    "(slabá osa I_min, L_vzpěr=μ·L_úseku; fáze 1 – bez interakce s ohybem)":
-        "(weak axis I_min, L_buckling=μ·L_segment; phase 1 – no interaction with bending)",
+    "(slabá osa I_min, L_vzpěr=μ·L_úseku; bez interakce s ohybem)":
+        "(weak axis I_min, L_buckling=μ·L_segment; no interaction with bending)",
     "INTERAKCE TLAK + OHYB (beam-column, Bruhn)": "COMPRESSION + BENDING INTERACTION (beam-column, Bruhn)",
     "(R_c + R_b/(1−R_c) ≤ 1; RF = 1/R_int, MS = RF−1; jen tlačené úseky)":
         "(R_c + R_b/(1−R_c) ≤ 1; RF = 1/R_int, MS = RF−1; compressed segments only)",
@@ -716,8 +721,8 @@ EN = {
     "Vzpěrná délka vyplývá z okrajových podmínek (bez ručního μ); slabá osa I_min; osové pole z rovnováhy jedné kombinace.":
         "The buckling length follows from the boundary conditions (no manual μ); weak axis I_min; axial field from the equilibrium of one combination.",
     "Vzpěrná stabilita (Johnson-Euler, tlačené úseky)": "Column buckling (Johnson-Euler, compressed segments)",
-    "Vzpěrná stabilita – fáze 2 (bifurkace soustavy, vlastní čísla)":
-        "Column buckling – phase 2 (system bifurcation, eigenvalues)",
+    "Vzpěrná stabilita soustavy (bifurkace, vlastní čísla)":
+        "System buckling (bifurcation, eigenvalues)",
     "Interakce tlak + ohyb (beam-column, Bruhn)": "Compression + bending interaction (beam-column, Bruhn)",
     "R_c + R_b/(1−R_c) ≤ 1; RF = 1/R_int, MS = RF−1.": "R_c + R_b/(1−R_c) ≤ 1; RF = 1/R_int, MS = RF−1.",
     "Import": "Import",

@@ -243,8 +243,6 @@ A numerical claim is not validated merely because it matches a golden
 snapshot. Regressions include analytical invariants and independent
 comparisons; locked dependency versions are tested on Python 3.11 and 3.13.
 
-Version 1.41 closes the planned straight-beam scope. New theory or a change to
-the computational core requires a separate decision, an independent validation
-anchor, explicit golden-drift review and an update to this document. Ordinary
-maintenance may fix defects, dependency compatibility, documentation and minor
-UX without expanding the physical model.
+New theory or a change to the computational core requires an independent
+validation, an explicit check of changed reference values and an update to this
+document.

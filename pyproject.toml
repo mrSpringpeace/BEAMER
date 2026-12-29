@@ -4,7 +4,7 @@ addopts = "-ra"
 
 [tool.ruff.lint]
 # F-kódy jsou skutečné defekty (neznámé/duplicitní/nepoužité symboly).
-# Historické E702/E741 jsou evidovaný formátovací dluh, neblokují fyzikální CI.
+# Stylová pravidla (E702, E741) se nekontrolují.
 select = ["F"]
 
 [tool.mypy]

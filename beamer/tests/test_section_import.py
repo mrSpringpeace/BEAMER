@@ -1,4 +1,4 @@
-"""Regrese textového a IGES importu průřezu (etapa E / 1.41)."""
+"""Regrese textového a IGES importu průřezu."""
 import pytest
 
 from beamer.section import build_section

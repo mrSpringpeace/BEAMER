@@ -1,7 +1,7 @@
-"""Regrese chyb nalezených při úplném auditu BEAMERu (2026-07).
+"""Regresní testy solveru, posouzení a importu.
 
-Tyto testy cílí na fyzikální invarianty a mezní případy, které původní sada
-nepokrývala. Nejsou to golden hodnoty současné implementace.
+Tyto testy cílí na fyzikální invarianty a mezní případy, které ostatní
+testy nepokrývají. Nejsou to golden hodnoty současné implementace.
 """
 from __future__ import annotations
 

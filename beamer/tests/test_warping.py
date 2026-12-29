@@ -1,4 +1,4 @@
-"""Regrese a analytická validace Vlasovovy torze (etapa C / 1.39)."""
+"""Regrese a analytická validace Vlasovovy torze."""
 
 import math
 

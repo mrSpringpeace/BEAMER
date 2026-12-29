@@ -2,6 +2,15 @@
 
 Version format: **X.XX**
 
+## Unreleased
+
+- The licenses of the libraries used (Qt, PySide6, GEOS and others) are listed in
+  `THIRD_PARTY_LICENSES.txt` and can be opened from the About window.
+- Fixed: the Czech note in the composite section editor said the calculation uses
+  one material only. It has long used the material of every part.
+- The buckling of the whole system is now called "System buckling" in the window
+  and in reports, instead of "Buckling phase 2".
+
 ## 1.48
 
 - **More accurate stress peaks.** The first moment of area is computed exactly
@@ -135,8 +144,7 @@ Usability release.
 
 ## 1.42
 
-Corrective release after an audit of section geometry, strength checks and
-load cases.
+Corrections of section geometry, strength checks and load cases.
 
 - Fixed centroid, second moments of area and FEM geometry of polygons with holes
   and rotation. Geometric centroid coordinates are shown in editors, previews
@@ -213,7 +221,7 @@ Exact cross-section shear flow and physical corner radii.
 
 ## 1.36
 
-Technical-audit corrections.
+Corrections of stress profiles and envelopes.
 
 - Unified point stress with the full unsymmetric biaxial formula including
   `Iyz`; rotated/unsymmetric section detail is no longer non-conservative.
@@ -240,8 +248,8 @@ Technical-audit corrections.
   diagram panel (shown only when non-zero), the value on the Report card and in
   the report including the total elongation ΔL. Verified against
   ΔL = N·L/(E·A) and against free thermal expansion α·ΔT·L (where N = 0).
-- **The plastic shape factor now actually applies.** The check introduced by the
-  1.32 audit disabled α_pl at any non-zero shear, so it only took effect exactly
+- **The plastic shape factor now actually applies.** The check introduced in
+  1.32 disabled α_pl at any non-zero shear, so it only took effect exactly
   where V = 0 – never at the critical section – which made the feature
   effectively dead. A shear interaction is now used:
   α_eff = 1 + (α−1)·(1 − (R_v/0.25)²) for R_v = τ_V/τ_allow < 0.25, and
@@ -296,7 +304,7 @@ Live material library:
 - Library reading tolerates unknown keys (format compatibility both ways).
 
 ## 1.32
-Full audit of the computational core, physics, mathematics and code quality:
+Corrections of the computational core and code quality:
 - **Solver and stability:** loaded unrestrained axial, torsional and horizontal
   rigid-body modes are mechanisms and are rejected; only unloaded modes receive
   a reference calibration. The consistent load vector of an internal hinge is
@@ -319,7 +327,7 @@ Full audit of the computational core, physics, mathematics and code quality:
   constraints, complete biaxial TXT/DOCX/CSV exports and a stress diagram
   including `Vy/Mz`.
 - **Quality and reproducibility:** adaptive T6/T10 section FEM with fallback
-  diagnostics, audit regression tests, `THEORY.md`, an exact dependency lock,
+  diagnostics, regression tests, `THEORY.md`, an exact dependency lock,
   a Ruff/mypy gate and CI for Python 3.10/3.12.
 
 ## 1.31
@@ -399,17 +407,17 @@ follow-ups.
 
 ## 1.28
 Buckling, temperature, schematic and a rotation fix:
-- **Column buckling — phase 2 (system bifurcation, eigenvalues).** Solves the
+- **Column buckling of the whole system (bifurcation, eigenvalues).** Solves the
   generalized eigenproblem (K_b + λ·K_g)·φ = 0 in the transverse (weak) plane:
   K_b = bending stiffness about the weak axis EI_min, K_g = geometric stiffness
   from the actual axial-force distribution N(x) of the displayed combination.
   The smallest positive λ is the **critical load factor** (RF_buckling). The
   effective length (μ) **follows from the boundary conditions** — no manual
-  estimate as in phase 1. The report (text and DOCX) gets a section with λ_cr,
-  P_cr, μ_eff and a **buckling mode-shape figure**. Validated against three Euler
+  estimate as in the per-segment check. The report (text and DOCX) gets a
+  section with λ_cr, P_cr, μ_eff and a **buckling mode-shape figure**. Validated against three Euler
   cases (μ = 1.0 / 0.5 / 2.0). Computed only for the report export (the live tab
   stays fast). No moment interaction (N+M) yet.
-- **Thermal load — phase 2: gradient through the section depth → bending.** A new
+- **Thermal load: gradient through the section depth → bending.** A new
   "gradient ΔT" field (top-fibre minus bottom-fibre temperature) produces a
   thermal curvature κ = α·ΔT_grad/h and moment M = EI·κ. A simply supported beam
   bends freely (thermal camber, no stress); a statically indeterminate one
@@ -447,14 +455,14 @@ New features (approved roadmap — quick wins):
 - **Conservative envelope check** (hand-analysis style): sums the beam-wide
   maxima |N|, |V|, |M|, |Mk| into a single cut → an upper-bound RF. In the
   report export.
-- **Column buckling (phase 1).** Johnson–Euler per compressed segment (weak axis
+- **Column buckling per segment.** Johnson–Euler per compressed segment (weak axis
   I_min, buckling length L = μ·L_segment; μ is editable). RF_buckling in the
   report; evaluated over the N envelope.
 - **Elastic supports and prescribed support behaviour.** New **spring** type
   (vertical stiffness k_z). For rigid supports, a vertical-bond choice:
   **rigid** / **clearance** (the node moves freely within ±g, then seats — a
   non-linear active-set contact) / **settlement** (a prescribed drop Δ).
-- **Thermal load (phase 1):** uniform ΔT over a segment → equivalent axial
+- **Thermal load:** uniform ΔT over a segment → equivalent axial
   forces, N corrected by −EA·α·ΔT. Thermal-expansion coefficient α in the
   material editor.
 - **Distributed load from a curve:** paste `x, q` text (point pairs) → a
@@ -471,7 +479,7 @@ UI:
   the controls cramped.
 - Unit shown directly next to the support value (mm vs N/mm).
 
-Internal (branch audit, fixes A1–A6):
+Corrections and internal changes:
 - Thermal boundaries added to the discretisation (previously ~2.4 % N error at a
   ΔT boundary).
 - Conservative check and buckling moved out of the live Results tab (export
@@ -506,34 +514,34 @@ UI and usability:
 
 ## 1.25
 
-Fixes from a deep review of the computational core (findings N1–N9):
+Corrections of the computational core:
 
-- **N1 (serious): bending sign in composite sections.** Per-material σ used the
+- **Serious: bending sign in composite sections.** Per-material σ used the
   bending term with the opposite sign relative to the axial force (against the
   solver convention "positive M = tension at the bottom fibre"). Pure bending or
   a symmetric section leaves |σ| unchanged (which is why tests passed), but for
   N+M on an asymmetric composite one material came out non-conservative
   (measured up to −36 % σ, i.e. RF overestimated by ~55 %). Fixed in both the
   B1 path and the FEM field + regression test.
-- **N3: composite σ is now evaluated at element corners** (they reach the
+- **Composite σ is now evaluated at element corners** (they reach the
   extreme fibre) instead of centroids (~2 % underestimate); τ stays at the
   centroid (stable on the non-conforming mesh), von Mises pairs them per corner.
   σ_max now matches the exact fibre to machine precision.
-- **N2: the composite-assessment fallback is no longer silent.** If the FEM
+- **The composite-assessment fallback is no longer silent.** If the FEM
   field fails, the result carries a flag and the UI shows a warning
   ("normal σ only, τ=0") — previously shear vanished quietly under torque.
-- **N6: the "conservative σ⊕τ" reduced-stress mode now applies to composites**
+- **The "conservative σ⊕τ" reduced-stress mode now applies to composites**
   (per material √(σ_max²+3τ_max²) from the peaks; it was ignored before).
-- **N4: the composite mesh cache detects edits of polygon/boolean library
+- **The composite mesh cache detects edits of polygon/boolean library
   profiles** (signature now covers polygon points/bodies/shapes; previously a
   stale GJ/τ survived until restart).
-- **N7: composite shear stiffness is weighted**: GAs = ΣGᵢAᵢ·(As/A)
+- **Composite shear stiffness is weighted**: GAs = ΣGᵢAᵢ·(As/A)
   (Timoshenko; previously one material's G × geometric As).
-- **N5: the composition dialog no longer offers profiles without geometry**
+- **The composition dialog no longer offers profiles without geometry**
   (the "direct input" type used to be silently dropped from the assembly).
-- **N8: the per-segment critical-section table** takes material/type through
+- **The per-segment critical-section table** takes material/type through
   the PID (previously inline segment fields → wrong material name).
-- **N9: a position inside a gap between segments** maps to the nearest segment
+- **A position inside a gap between segments** maps to the nearest segment
   (previously always the last one).
 
 63 tests.
@@ -748,7 +756,7 @@ Fixes from a deep review of the computational core (findings N1–N9):
 
 ## 1.14
 
-Results of an internal mathematics audit — corrections and refinements:
+Corrections and refinements of the calculations:
 
 - **Fixed the torsion constant of a solid rectangle** (scanline path): the
   Saint-Venant formula had the sides swapped (c1·t·a³ instead of c1·a·t³),

@@ -36,7 +36,7 @@ class StressInfluence:
     σ(z)   = N·c_sN + My·c_sM            [Pa]   (My v N·m)
     τ(z)   = Fz·c_tV + Mk·c_tT           [Pa]   (Mk v N·m)
 
-    Biaxiál (fáze B): normálové napětí v rozích bounding boxu z plného vzorce
+    Biaxiál: normálové napětí v rozích bounding boxu z plného vzorce
     nesymetrického ohybu (Iy, Iz, Iyz) – umožní zahrnout M_z.
     """
     z_mm: np.ndarray     # z-grid [mm od těžiště]
@@ -105,8 +105,7 @@ def build_influence(section: CrossSection, n=60) -> StressInfluence:
         zt, zb = section.z_top/1e3, section.z_bot/1e3
         yl, yr = getattr(section, "y_left", 0.0)/1e3, getattr(section, "y_right", 0.0)/1e3
         corners = ((yl, zt), (yr, zt), (yl, zb), (yr, zb))
-    # Vodorovný smyk Vy: analogický scan po šířce průřezu. Dříve se V_y v RF
-    # zcela ignoroval, přestože jej 6-DOF solver počítá.
+    # Vodorovný smyk Vy: analogický scan po šířce průřezu.
     y = section.scan_levels(0, n)
     c_tVy = np.zeros(len(y))
     for i, yi in enumerate(y):
@@ -1277,7 +1276,7 @@ def envelope_over_combinations(state, n_stations=120, progress=None):
 
 @dataclass
 class BucklingResult:
-    """Posouzení vzpěrné stability (fáze 1: Johnson-Euler sloup per úsek).
+    """Posouzení vzpěrné stability úseků (Johnson-Euler sloup per úsek).
     Tlačené úseky (N<0): kritické napětí σ_cr dle štíhlosti λ=μ·L/i_min,
     Euler pro štíhlé, Johnson parabola pro krátké; RF_vzpěr = σ_cr·A/|N|."""
     rows: list                     # [{seg, label, N, lam, sigma_cr, P_cr, RF}]
@@ -1298,7 +1297,7 @@ def _johnson_euler_sigma_cr(E, Fcy, lam):
 
 
 def buckling_check(state, result, env=None):
-    """Vzpěr per úsek (fáze 1). Bere tlakovou osovou sílu (min N v úseku), slabou
+    """Vzpěr per úsek. Bere tlakovou osovou sílu (min N v úseku), slabou
     osu (I_min), μ z úseku (buckling_mu). `env` = obálka přes kombinace: pak se
     tlak bere z OBÁLKY N (nejnepříznivější kombinace per úsek), jinak jen ze
     zobrazeného výsledku. Vrací BucklingResult nebo None."""
@@ -1361,14 +1360,14 @@ def buckling_check(state, result, env=None):
 
 @dataclass
 class BucklingEigenResult:
-    """Vzpěrná stabilita fáze 2 – lineární bifurkační analýza celé soustavy.
+    """Vzpěrná stabilita celé soustavy – lineární bifurkační analýza.
 
     Řeší zobecněný problém vlastních čísel (K_b + λ·K_g)·φ = 0 v příčné (slabé)
     rovině: K_b = ohybová tuhost o slabé ose EI_min, K_g = geometrická (počáteční
     napětí) matice ze skutečného rozložení osové síly N(x) zobrazené kombinace.
     Nejmenší kladné λ = **kritický násobitel zatížení** (RF_vzpěr = λ_cr; loads
     lze násobit λ_cr, než soustava vybočí). Vzpěrná délka (μ) VYPLYNE z okrajových
-    podmínek – žádný ruční odhad jako ve fázi 1."""
+    podmínek – žádný ruční odhad jako u posouzení per úsek."""
     lam_cr: float                  # kritický násobitel (RF_vzpěr)
     P_cr: float                    # kritická osová síla v nejtlačenějším místě [N]
     N_ref: float                   # referenční (max) tlak zobrazené kombinace [N]
@@ -1379,12 +1378,12 @@ class BucklingEigenResult:
 
 
 def buckling_eigen_check(state, result, factors=None, n_target=80, axis="min"):
-    """Vzpěr fáze 2 (vlastní čísla). Vrací `BucklingEigenResult` nebo None.
+    """Vzpěr celé soustavy (vlastní čísla). Vrací `BucklingEigenResult` nebo None.
     `axis="min"` = slabá osa I_min (řídí; výchozí), `axis="max"` = silná osa I_max.
     Osová síla z `result` (rovnovážné pole jedné kombinace – NE obálka).
     Předpoklady: podpory drží příčný posun i v rovině vybočení (pin/rolna/
-    vetknutí → w=0, vetknutí i φ=0), pružiny elasticky; klouby fáze 2 zatím
-    neuvažují moment. Bez tlaku → None. Pozn.: při shodném podepření obou rovin
+    vetknutí → w=0, vetknutí i φ=0), pružiny elasticky; uvolnění momentu
+    ve vnitřních kloubech se neuvažuje. Bez tlaku → None. Pozn.: při shodném podepření obou rovin
     řídí slabá osa; silná osa je relevantní až při odlišném vyztužení per rovina."""
     if result is None or not getattr(result, "is_stable", False) or not result.points:
         return None

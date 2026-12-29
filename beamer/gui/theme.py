@@ -1,9 +1,9 @@
 """Vzhled aplikace (šedý / světlý / tmavý motiv) – design tokeny + Qt style sheet (QSS).
 
-Tokeny i pravidla jsou převzaté z projektu OpenAPL: rovné plochy, jeden zvýrazňující
-odstín, zaoblené jen ovládací prvky. Klíčové pravidlo pro čistý tmavý režim: pozadí
-kreslí jen *kontejnery*, `QLabel` je průhledný – text tak nikdy nesedí na obdélníku
-jiného odstínu než panel za ním. Motiv se nastaví přes :func:`apply_theme`.
+Rovné plochy, jeden zvýrazňující odstín, zaoblené jen ovládací prvky.
+Klíčové pravidlo pro čistý tmavý režim: pozadí kreslí jen *kontejnery*, `QLabel`
+je průhledný – text tak nikdy nesedí na obdélníku jiného odstínu než panel za ním.
+Motiv se nastaví přes :func:`apply_theme`.
 
 Motiv „system" je podle nastavení Windows světlý, nebo tmavý.
 """

@@ -241,14 +241,14 @@ class MainWindow(QMainWindow):
         sx_l.addWidget(sx_scroll)
         self.center_tabs.addTab(stressx_tab, tr("Napětí podél nosníku"))
 
-        # karta Vzpěr (fáze 2 – bifurkace soustavy; eigen ~0,3 s → na tlačítko)
+        # karta Vzpěr (bifurkace soustavy; eigen ~0,3 s → na tlačítko)
         buck_tab = QWidget()
         bk_l = QVBoxLayout(buck_tab)
         bkbar = QHBoxLayout()
         self.buck_btn = QPushButton(tr("▶ Spočítat vzpěr"))
         self.buck_btn.clicked.connect(self.compute_buckling)
         bkbar.addWidget(self.buck_btn)
-        self.buck_lbl = QLabel(tr("Vzpěr fáze 2 – stiskni „Spočítat vzpěr“."))
+        self.buck_lbl = QLabel(tr("Vzpěr soustavy – stiskni „Spočítat vzpěr“."))
         self.buck_lbl.setStyleSheet("font-weight:bold;")
         bkbar.addWidget(self.buck_lbl, 1)
         bk_l.addLayout(bkbar)
@@ -426,7 +426,8 @@ class MainWindow(QMainWindow):
 
     def open_about(self):
         from PySide6.QtWidgets import QDialog, QVBoxLayout, QHBoxLayout, QLabel, QDialogButtonBox
-        from .. import __version__, icon_path
+        from PySide6.QtCore import QUrl
+        from .. import __version__, icon_path, licenses_path
         dlg = QDialog(self)
         dlg.setWindowTitle(tr("O programu"))
         dlg.setMinimumWidth(440)
@@ -439,10 +440,15 @@ class MainWindow(QMainWindow):
             top.addWidget(lbl_icon, 0, Qt.AlignTop)
         desc = tr("Statická analýza přímého nosníku a posouzení napjatosti po průřezu. "
                   "Letecké konstrukční výpočty (VVÚ, průhyb, RF).")
+        libs = tr("Používá knihovny Qt, PySide6 a GEOS pod licencí GNU LGPL "
+                  "a další knihovny s otevřeným kódem.")
+        licenses_url = QUrl.fromLocalFile(licenses_path()).toString()
         txt = QLabel(
             f"<h3>BEAMER&nbsp;&nbsp;v{__version__}</h3>"
             f"<p>{desc}</p>"
-            f"<p>© mrSpringpeace</p>")
+            f"<p>© mrSpringpeace, Apache License 2.0</p>"
+            f"<p>{libs}<br><a href=\"{licenses_url}\">"
+            f"{tr('Licence použitých knihoven')}</a></p>")
         txt.setOpenExternalLinks(True)
         txt.setWordWrap(True)
         top.addWidget(txt, 1)
@@ -805,7 +811,7 @@ class MainWindow(QMainWindow):
             self.compute_buckling()
 
     def compute_buckling(self):
-        """Vzpěr fáze 2 (bifurkace soustavy) pro aktuální stav+výsledek. Počítá se
+        """Vzpěr soustavy (bifurkace) pro aktuální stav+výsledek. Počítá se
         na vyžádání (eigen ~0,3 s), ne v hlavním přepočtu."""
         if not self.result or not getattr(self.result, "is_stable", False):
             self.buck_lbl.setText(tr("Nejdřív spočítej výsledky (F5)."))
@@ -857,7 +863,7 @@ class MainWindow(QMainWindow):
 
     def _reset_buckling(self):
         self._buck_stale = True
-        self.buck_lbl.setText(tr("Vzpěr fáze 2 – stiskni „Spočítat vzpěr“."))
+        self.buck_lbl.setText(tr("Vzpěr soustavy – stiskni „Spočítat vzpěr“."))
         self.buckling_canvas.plot(self.state, None)
 
     def _inactive_loads_warning(self):
@@ -1190,7 +1196,7 @@ class MainWindow(QMainWindow):
                 images[key] = buf.getvalue()
             except Exception:
                 pass
-        # tvar vybočení (fáze 2) – vykreslí se jen když je co (tlak → vlastní tvar)
+        # tvar vybočení – vykreslí se jen když je co (tlak → vlastní tvar)
         try:
             from ..analysis import buckling_eigen_check
             from ..gui.plots import draw_buckling_mode

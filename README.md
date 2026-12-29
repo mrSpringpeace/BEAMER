@@ -205,3 +205,10 @@ output disagrees with a trusted reference, please open an issue.
 
 Licensed under the **Apache License 2.0** — see [LICENSE](LICENSE).
 Copyright © 2026 mrSpringpeace.
+
+The Windows executable also contains third-party libraries under their own
+licenses, among them Qt and PySide6 (GNU LGPL 3) and GEOS (GNU LGPL 2.1). The
+list, the license texts and links to the source code are in
+[THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt). To use another version of
+these libraries, run BEAMER from source or build the executable again, see
+[BUILD_EXECUTABLE.md](BUILD_EXECUTABLE.md).

@@ -2,7 +2,7 @@
 
 Doplněk ke konzistenčním testům v test_verification.py. Tyto testy by
 zachytily chyby typu „IT obdélníku s prohozenými stranami" nebo „špatný
-vzorec τ_t pro uzavřené průřezy" (audit v1.13 → opravy v1.14).
+vzorec τ_t pro uzavřené průřezy".
 """
 from __future__ import annotations
 
@@ -221,7 +221,7 @@ def test_equilibrium_udl():
 
 def test_skew_roller_45deg():
     """Šikmá rolna 45°: reakce musí ležet ve směru normály (Rx = Rz)
-    a platí globální rovnováha. (M1 – dříve se úhel tiše ignoroval.)"""
+    a platí globální rovnováha."""
     L, F = 2000.0, 1000.0
     st = make_state(L, [Support("a", 0, "pin", 0), Support("b", L, "roller", 45.0)],
                     [Load("f", "point_force", "F", "lc", x=L/2, Fz=-F)])
@@ -794,7 +794,7 @@ def test_spring_support_stiff_limit_and_reaction():
 
 
 def test_biaxial_iyz_coupling_rotation_equivalence():
-    """Biaxiál fáze B2: Iyz tuhostní spřažení (šikmý ohyb). Natočit SEKCI o α a
+    """Biaxiál: Iyz tuhostní spřažení (šikmý ohyb). Natočit SEKCI o α a
     zatížit svisle = nechat sekci a natočit ZATÍŽENÍ o −α (stejná fyzika). Celková
     deformace |d|=√(w²+v²) i max napětí musí být invariantní → ověří správné
     znaménko/velikost křížové tuhosti EIyz i vyhodnocení napětí v pravých vláknech."""
@@ -829,7 +829,7 @@ def test_biaxial_iyz_coupling_rotation_equivalence():
 
 
 def test_biaxial_stress_into_rf():
-    """Biaxiál fáze B1: současný ohyb v obou rovinách (Fz+Fy) → normálové napětí
+    """Biaxiál: současný ohyb v obou rovinách (Fz+Fy) → normálové napětí
     se sčítá v rohu průřezu: σ_max = |My|·z_ext/Iy + |Mz|·y_ext/Iz. Ověření přes
     celý pipeline (reserves_along_beam) i regrese Mz=0 = uniaxiál."""
     from beamer.analysis import reserves_along_beam
@@ -870,7 +870,7 @@ def test_biaxial_stress_into_rf():
 
 
 def test_biaxial_horizontal_bending():
-    """Biaxiál fáze A (6 DOF, dvě dekuplované roviny): vodorovná síla Fy dá ohyb
+    """Biaxiál (6 DOF, Iyz = 0): vodorovná síla Fy dá ohyb
     v rovině x-y se slabou tuhostí EIz – zrcadlo svislého případu s Iz místo Iy.
     Prostě podepřený, síla uprostřed: v_mid = P·L³/(48·E·Iz), M_z,mid = P·L/4.
     Svislá rovina zůstane netknutá (w≈0, N≈0, Mk≈0)."""
@@ -1040,7 +1040,7 @@ def test_support_settlement():
 
 
 def test_buckling_euler_and_johnson():
-    """Vzpěr fáze 1 (A): štíhlý tlačený sloup (μ=1) → Euler P_cr=π²·E·I_min/L²,
+    """Vzpěr per úsek: štíhlý tlačený sloup (μ=1) → Euler P_cr=π²·E·I_min/L²,
     RF_vzpěr=P_cr/|N|; krátký sloup → Johnson (σ_cr<Euler, σ_cr≤Re)."""
     import math
     from beamer.analysis import buckling_check, _johnson_euler_sigma_cr
@@ -1067,7 +1067,7 @@ def test_buckling_euler_and_johnson():
     assert lam_short < lam_cr
     sig_j = _johnson_euler_sigma_cr(210000, 235, lam_short)
     assert sig_j < 235 and sig_j < math.pi**2 * 210000 / lam_short**2
-    # A5: vzpěr přes OBÁLKU kombinací – přidaná 2× kombinace řídí (RF/2),
+    # vzpěr přes OBÁLKU kombinací – přidaná 2× kombinace řídí (RF/2),
     # i když je zobrazená 1×
     from beamer.analysis import envelope_over_combinations
     st.load_combinations.append(LoadCombination(id="c2", name="2x", factors={"f": 2.0}))
@@ -1157,7 +1157,7 @@ def test_thermal_axial_load():
     N = r_fix.points[len(r_fix.points) // 2].N
     assert _rel(N, -210000 * 3200 * 12e-6 * 50.0) < 1e-6           # tlak = −EA·α·ΔT
     assert N < 0                                                    # ohřev vázaný → tlak
-    # A1: hranice teploty MIMO pravidelnou mřížku (x2=1025) musí být uzel →
+    # hranice teploty MIMO pravidelnou mřížku (x2=1025) musí být uzel →
     # ohřátá část fixed-fixed: N = −EA·α·ΔT·(L_teplá/L) přesně
     def mk2(x2):
         th = Load("t", "thermal", "dT", "lc"); th.x1 = 0; th.x2 = x2; th.dT = 50.0
@@ -1174,7 +1174,7 @@ def test_thermal_axial_load():
 
 
 def test_composite_biaxial_stress():
-    """Kompozit biaxiálně (fáze D): svislé + vodorovné zatížení symetrického
+    """Kompozit biaxiálně: svislé + vodorovné zatížení symetrického
     složeného průřezu (ocel. trubka + dural. jádro). Pro symetrický řez a stejné
     Fz=Fy je výsledný ohyb √2× → napětí v rohu = √2 × jednoosé. Ověří biaxiální
     člen v composite_stress_field. Uniaxiál (Fy=0) zůstává beze změny."""
@@ -1245,7 +1245,7 @@ def test_beam_column_bruhn_interaction():
 
 
 def test_buckling_eigen_euler_cases():
-    """Vzpěr fáze 2 (vlastní čísla): kritický násobitel λ_cr celé soustavy pro
+    """Vzpěr soustavy (vlastní čísla): kritický násobitel λ_cr celé soustavy pro
     tři klasické Eulerovy případy → odvozený součinitel vzpěrné délky μ musí
     vyjít 1.0 (kloub-kloub), 0.5 (vetknutý-vetknutý), 2.0 (vetknutý-volný).
     Tím se ověří geometrická matice tuhosti i okrajové podmínky (w=0 vs w=0&φ=0)."""
@@ -1293,7 +1293,7 @@ def test_buckling_eigen_euler_cases():
 
 
 def test_thermal_gradient_bending():
-    """Teplotní gradient (fáze 2): rozdíl teplot horní−dolní vlákno → křivost
+    """Teplotní gradient: rozdíl teplot horní−dolní vlákno → křivost
     κ=α·ΔT_grad/h. Prostě podepřený se volně prohne (M≈0, δ=κ·L²/8, bez pnutí);
     vetknutý-vetknutý má konstantní M=E·I·κ (napětí od zabráněné křivosti)."""
     E, alpha, b, h, L, dTg = 210000.0, 12e-6, 40.0, 80.0, 1000.0, 50.0
@@ -1527,7 +1527,7 @@ def _bimetal_state():
 
 
 def test_composite_bending_sign_with_axial():
-    """Znaménko ohybu u kompozitu (N1): M+ = sagging = tah DOLE (konvence
+    """Znaménko ohybu u kompozitu: M+ = sagging = tah DOLE (konvence
     solveru). Pro N+M na NEsymetrickém bimetalu musí σ per materiál odpovídat
     σ = E·(N/EA − M·(z−z_NA)/EIy); s obráceným znaménkem by hliník (dole)
     vyšel o ~36 % nekonzervativně."""
@@ -1553,7 +1553,7 @@ def test_composite_bending_sign_with_axial():
 
 
 def test_composite_field_sigma_reaches_fiber():
-    """σ z FEM pole (N3): vyhodnocení v rozích elementů dosáhne přesné krajní
+    """σ z FEM pole: vyhodnocení v rozích elementů dosáhne přesné krajní
     vlákno – žádné podhodnocení proti B1 (těžiště elementu by dalo ~2 % míň)."""
     from beamer.composite import composite_stress
     from beamer.composite_fem import composite_stress_field
@@ -1565,8 +1565,8 @@ def test_composite_field_sigma_reaches_fiber():
 
 
 def test_composite_mesh_cache_sees_polygon_edit():
-    """Signatura cache kompozitní sítě (N4): editace polygon_points knihovního
-    profilu musí zneplatnit cache – GJ se přepočítá (dřív zůstal starý)."""
+    """Signatura cache kompozitní sítě: editace polygon_points knihovního
+    profilu musí zneplatnit cache – GJ se přepočítá ."""
     from beamer.composite_fem import composite_torsion_GJ
     steel = Material("st", "Ocel", E=210000, G=81000, nu=0.3, rho=7.85, Re=235, Rm=360)
     alu = Material("al", "Hliník", E=70000, G=27000, nu=0.33, rho=2.7, Re=200, Rm=300)
@@ -1588,7 +1588,7 @@ def test_composite_mesh_cache_sees_polygon_edit():
 
 
 def test_composite_combined_sigma_red_mode():
-    """Režim σ_red „combined" (N6) působí i na kompozit: σ_red per materiál
+    """Režim σ_red „combined" působí i na kompozit: σ_red per materiál
     = √(σ_max²+3·τ_max²) ze špiček; bez fallbacku je b1_fallback False."""
     import math
     from beamer.composite import composite_assess
@@ -1725,7 +1725,7 @@ def test_live_section_combo_import_and_dedup(tmp_path, monkeypatch):
 
 
 def test_profile_library_roundtrip_preserves_all_fields(tmp_path, monkeypatch):
-    """P1 (review 1.34): knihovna profilů nesmí při načtení ztratit shapes,
+    """Knihovna profilů nesmí při načtení ztratit shapes,
     rotation ani Body.material_id – konstrukční/natočený/kompozitní profil
     projde uložením a načtením beze změny definice."""
     from beamer import library
@@ -1749,7 +1749,7 @@ def test_profile_library_roundtrip_preserves_all_fields(tmp_path, monkeypatch):
 
 
 def test_composite_add_starts_from_library_in_empty_project(tmp_path, monkeypatch):
-    """P2 (review 1.34): nový projekt bez projektových průřezů – „Přidat
+    """Nový projekt bez projektových průřezů – „Přidat
     profil" ve skladbě si vezme první použitelný profil z KNIHOVNY (zkopíruje
     do projektu); „direct" v knihovně se přeskočí."""
     pytest.importorskip("PySide6")
@@ -1977,7 +1977,7 @@ def test_envelope_includes_lateral_bands():
 
 
 def test_horizontal_distributed_load():
-    """Etapa A: vodorovné spojité zatížení qy (rovina x–y).
+    """Vodorovné spojité zatížení qy (rovina x–y).
 
     Prostý nosník: v = 5qL⁴/(384·EIz), M_z = qL²/8, V_y = ±qL/2. Svislá rovina
     zůstane netknutá. Invariance: profil otočený o 90° se SVISLÝM q musí dát
@@ -2052,7 +2052,7 @@ def test_horizontal_distributed_load_cantilever_and_trapezoid():
 
 
 def test_exact_mode_fixes_parametric_warping_properties():
-    """Etapa B0: parametrické profily jedou na analytických/scanline vzorcích,
+    """Parametrické profily jedou na analytických/scanline vzorcích,
     jejichž Iω a střed smyku jsou u OTEVŘENÝCH profilů řádově mimo. Křížová
     validace proti sectionproperties (2026-08-11) dala poměr aproximace/přesně:
     I 1,36×, T 123×, L 56×, U 16×; FEM sedí na 3–4 platné číslice.
@@ -2157,7 +2157,7 @@ def test_fillet_changes_section_properties_consistently():
 
 
 def test_exact_tau_mode_end_to_end():
-    """Etapa B end-to-end: přepínač `tau_mode="exact"` protečen až do posouzení.
+    """Přepínač `tau_mode="exact"` protečen až do posouzení.
 
     Na ZAOBLENÉM profilu (bez singularity v koutě) musí přesný režim dát
     konečné, konvergované hodnoty a odlišit se od konzervativního. Konzervativní
